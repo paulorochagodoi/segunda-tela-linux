@@ -65,10 +65,24 @@ def build_parser() -> argparse.ArgumentParser:
         help="H.264 encoder: auto|vah264enc|vaapih264enc|x264enc|openh264enc",
     )
     p.add_argument(
+        "--no-hw",
+        action="store_true",
+        help="CPU only. WFD skips vah264enc/vaapih264enc. USB VNC Tight JPEG uses libjpeg "
+             "instead of vajpegenc.",
+    )
+    p.add_argument(
         "--audio",
         action="store_true",
         help="Send desktop audio. A silent AAC/LPCM track is already negotiated when the sink offers one "
         "(Samsung treats a video-only MPEG-TS as not secure)",
+    )
+    p.add_argument(
+        "--gnd-compat",
+        action="store_true",
+        help="Literal gnome-network-displays resolution: always 1920x1080p30, and do not force the "
+             "SPS level. Without this flag the RTSP messages and encoder graph already match that "
+             "project, but the mode is the best one inside the sink's H.264 level (720p30 on the "
+             "Tab S10 FE, whose level byte 0x01 is only 3.1) and the SPS level matches that mode.",
     )
     p.add_argument("--port", type=int, default=7236, help="WFD RTSP port (default 7236)")
     p.add_argument("--bind", default="0.0.0.0")
@@ -77,6 +91,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--usb",
         action="store_true",
         help="USB cable mode: detect Samsung (VID 04e8), use tether/adb, then WFD over that link",
+    )
+    p.add_argument(
+        "--usb-vnc",
+        action="store_true",
+        help="Extend the EVDI output over USB with VNC (adb reverse tcp:5900, bVNC on the tablet). "
+             "Does not use Wi-Fi Display. See docs/CABO-VNC.md.",
     )
     p.add_argument("--prefer-adb", action="store_true", help="With --usb, try adb reverse before USB tethering")
     p.add_argument("--usb-wait", type=float, default=20.0, help="Seconds to wait for USB tether interface (default 20)")
@@ -101,7 +121,7 @@ def build_parser() -> argparse.ArgumentParser:
     list_p.add_argument("--timeout", type=float, default=15.0, help="Discovery seconds (default 15)")
     list_p.add_argument("--all", action="store_true", help="Also show peers without WFD IEs")
     sub.add_parser("doctor", help="Check EVDI (and that COSMIC extends onto it), GStreamer encoders, "
-                                  "NetworkManager P2P, portal and USB/adb")
+                                  "NetworkManager P2P, portal, USB/adb and USB VNC (uinput)")
     return p
 
 
@@ -198,6 +218,15 @@ def cmd_doctor(_args) -> int:
             print(f"[..] {label}{(' — ' + detail) if detail else ''}")
         else:
             line(status == "ok", label, detail)
+
+    from .vnc.doctor import vnc_checks
+
+    print("-- USB VNC (cabo) --")
+    for status, label, detail in vnc_checks():
+        if status == "info":
+            print(f"[..] {label}{(' — ' + detail) if detail else ''}")
+        else:
+            line(status == "ok", label, detail)
     return 0 if ok else 1
 
 
@@ -215,6 +244,44 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_doctor(args)
 
     use_usb = bool(getattr(args, "usb", False) or args.command == "usb")
+    if getattr(args, "usb_vnc", False):
+        if use_usb or args.device or args.ui or args.loopback_test or args.usb_detect_test:
+            print("`--usb-vnc` não combina com --usb, --device, --ui ou os testes de loopback.",
+                  file=sys.stderr)
+            return 2
+        from .vnc.link import VncLinkError
+        from .vnc.session import UsbVncSession
+        from .display.evdi import EvdiError
+
+        session = UsbVncSession(
+            width=args.width or 1920,
+            height=args.height or 1200,
+            fps=args.fps or 60,
+            port=5900,
+            wait_tether_s=args.usb_wait,
+            launch=not args.no_usb_launch,
+            allow_hw=not args.no_hw,
+        )
+
+        def _stop(*_a):
+            session.stop()
+
+        signal.signal(signal.SIGINT, _stop)
+        signal.signal(signal.SIGTERM, _stop)
+        try:
+            session.start()
+        except (EvdiError, VncLinkError, OSError) as exc:
+            print(f"USB VNC: {exc}", file=sys.stderr)
+            session.stop()
+            return 2
+        for line in session.banner_lines():
+            print(line, flush=True)
+        print("Unofficial project — not affiliated with Samsung. Ctrl+C to stop.", flush=True)
+        try:
+            session.wait()
+        finally:
+            session.stop()
+        return 0
     prefer_adb = args.prefer_adb
     usb_wait = args.usb_wait
 
@@ -274,6 +341,8 @@ def main(argv: list[str] | None = None) -> int:
         encoder=args.encoder,
         audio=args.audio,
         probe_hdcp=args.probe_hdcp,
+        gnd_compat=args.gnd_compat,
+        allow_hw=not args.no_hw,
     )
 
     def _stop(*_a):

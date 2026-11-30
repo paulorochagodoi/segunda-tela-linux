@@ -22,7 +22,12 @@ if [[ -d "$ROOT/.venv" ]]; then
 fi
 python3 -m venv --system-site-packages "$ROOT/.venv"
 "$ROOT/.venv/bin/pip" install -U pip
-"$ROOT/.venv/bin/pip" install -e "$ROOT"
+# --usb-vnc: numpy packs RGBx; Pillow encodes Tight JPEG. simplejpeg is faster
+# when the wheel installs; Pillow covers the same path if it does not.
+"$ROOT/.venv/bin/pip" install -e "$ROOT" "numpy>=1.24" "pillow>=10"
+if ! "$ROOT/.venv/bin/pip" install "simplejpeg>=1.6"; then
+  echo "AVISO: simplejpeg ausente; o JPEG do --usb-vnc usa Pillow."
+fi
 
 if ! "$ROOT/.venv/bin/python" -c "import gi; gi.require_version('Gtk','4.0'); gi.require_version('Adw','1'); from gi.repository import Gtk, Adw" 2>/dev/null; then
   cat <<'MSG'
@@ -61,5 +66,6 @@ echo "Instalado. Rode: segunda-tela --ui   ou   segunda-tela list"
 echo "Estender (monitor virtual): sudo $ROOT/scripts/setup-evdi.sh  (uma vez; ver docs/COSMIC.md)"
 echo "Diagnóstico: segunda-tela doctor"
 echo "Opcional USB: sudo $ROOT/scripts/install-udev-samsung.sh"
+echo "Cabo VNC (tablet como tela estendida): segunda-tela --usb-vnc   (docs/CABO-VNC.md)"
 # sanity
 "$ROOT/.venv/bin/segunda-tela" --version || true

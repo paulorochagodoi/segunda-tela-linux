@@ -23,6 +23,7 @@ como **segunda tela estendida** no **Pop!_OS** e outros desktops Linux, via
 | Captura só do monitor virtual: portal ScreenCast (COSMIC) ou leitura direta do EVDI | Implementado · **não testado em hardware** |
 | Espelhar (`--mode mirror`) via portal / X11 | Implementado |
 | USB cabo: adb como túnel de portas (no lugar do Connlib) → *source ready* MS-MICE na :7250 do tablet, tablet conecta de volta na :7236; RTP pelo tether | Implementado · testado contra tablet simulado · **não testado em hardware** |
+| USB cabo VNC (`--usb-vnc`): o mesmo monitor EVDI, só essa saída, RFB (Tight/ZRLE) via `adb reverse` :5900 e bVNC; toque por uinput nessa saída | Implementado · testado sem hardware · **não testado no Tab** |
 | Pareamento MCF “Second Screen” one-tap da Samsung | **Não** — ver [docs/SAMSUNG_MCF.md](docs/SAMSUNG_MCF.md) |
 | UIBC / toque / S Pen | Não implementado |
 
@@ -110,6 +111,24 @@ Bluetooth (MCF), que não reproduzimos — abra a “Segunda tela” no painel
 rápido antes. Se não atender, use Wi-Fi Direct (`--device`). Detalhes:
 [docs/USB.md](docs/USB.md).
 
+### Cabo com VNC (estender de verdade)
+
+O modo `--usb` acima ainda depende do receptor Miracast do tablet. Para estender
+o desktop pelo cabo sem Wi-Fi Display:
+
+```bash
+# Tablet: Depuração USB aceita, e o app bVNC (com.iiordanov.freebVNC) instalado.
+segunda-tela doctor
+segunda-tela --usb-vnc
+```
+
+O PC cria a "Segunda Tela" (EVDI, à direita do eDP-1), escuta VNC só em
+`127.0.0.1:5900` e faz `adb reverse tcp:5900 tcp:5900`. A senha sai no
+terminal. O bVNC abre sozinho em `vnc://127.0.0.1:5900`. O toque volta por um
+dispositivo uinput mapeado só nessa saída. O `wayvnc` do Pop!_OS 24.04 (0.7.2)
+não serve: o cosmic-comp não tem `wlr-screencopy`. Passo a passo:
+[docs/CABO-VNC.md](docs/CABO-VNC.md).
+
 ### Log e «não é possível exibir o conteúdo porque não é seguro»
 
 Todo start grava um log de depuração rotativo em
@@ -132,10 +151,10 @@ O fluxo de mídia é que falhava: o M4 não negociava áudio (a Samsung trata
 MPEG-TS só de vídeo como conteúdo inseguro) e o SETUP `19000-19001` metia
 `rtpbin` mesmo com RTCP 0 no M3, o que gerava
 `gst_mini_object_unref: assertion 'mini_object != NULL' failed`. O fluxo
-agora é o do gnome-network-displays: MPEG-TS em RTP payload 33 para a porta
-19000, H.264 no modo que o sink anunciou (no S10, 1920×1080p60), SPS/PPS
-antes de cada IDR, e uma faixa AAC silenciosa (`--audio` troca o silêncio
-pelo som do ambiente). Não há `rtpbin`.
+agora segue o gnome-network-displays (MPEG-TS em RTP payload 33, porta
+19000, sem `rtpbin`, AAC silenciosa). No Tab S10 FE o nível anunciado é só
+3.1, então o modo é 1280×720p30 com SPS nível 3.1. `--gnd-compat` manda o
+1080p30 fixo desse projeto.
 
 O aviso `dnsmasq … CAP_CHOWN` no journal vem do dnsmasq que o NetworkManager
 sobe para o grupo P2P (DHCP do tablet). Ele é inofensivo: o tablet recebe o IP
@@ -210,6 +229,13 @@ don't reproduce, so open "Second screen" on the tablet first; Wi-Fi Direct
 (adb, authorization, tether iface/IP, peer reachability, ports). Details:
 [docs/USB.md](docs/USB.md). Samsung's MCF one-tap pairing is out of scope.
 
+`segunda-tela --usb-vnc` (0.3.8) is the cable path that does not use Miracast:
+the EVDI output is placed to the right of eDP-1 and served alone over VNC
+through `adb reverse tcp:5900`, with bVNC Free launched on the tablet and
+touch injected by a uinput device mapped to that output. noble's wayvnc 0.7.2
+cannot select the output on COSMIC (no `wlr-screencopy`). Steps and limits:
+[docs/CABO-VNC.md](docs/CABO-VNC.md).
+
 Content protection (0.3.3): Galaxy sinks answer `wfd_content_protection:
 HDCP2.x port=…` when M3 asks for it, then expect an HDCP session (Windows'
 Miracast stack runs HDCP 2.x on port 25030). We never do HDCP, so the tablet
@@ -222,10 +248,10 @@ M1–M7: the MPEG-TS had no audio (Samsung often rejects a video-only stream as
 not secure) and SETUP `client_port=19000-19001` forced `rtpbin` even though
 M3 reported RTCP port 0, which logged
 `gst_mini_object_unref: assertion 'mini_object != NULL' failed` and ended in
-TEARDOWN. The stream is now MPEG-TS over RTP payload type 33 to port 19000,
-H.264 in a mode the sink advertised (1080p60 on that tablet), SPS/PPS before
-every IDR, and a silent AAC track (`--audio` sends the desktop instead).
-There is no `rtpbin`.
+TEARDOWN. The stream follows gnome-network-displays (MPEG-TS over RTP payload 33, port
+19000, no `rtpbin`, silent AAC). On the Tab S10 FE the advertised level is
+only 3.1, so the mode is 1280×720p30 with SPS level 3.1. `--gnd-compat`
+sends that project's hardcoded 1080p30 instead.
 
 Every run writes a rotating debug log,
 `~/.local/state/segunda-tela/segunda-tela.log`, with the verbatim RTSP

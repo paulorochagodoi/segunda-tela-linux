@@ -49,6 +49,17 @@ def test_extend_defaults_to_evdi_grab_without_portal(cfg, monkeypatch):
     assert disp.backend == "evdi-grab" and disp.evdi.grab
 
 
+def test_evdi_capture_can_wait_for_prototype_layout_authorization(cfg, monkeypatch):
+    monkeypatch.setattr(evdi_mod, "EvdiMonitor", FakeMonitor)
+    disp = virtual.create_virtual_display(
+        capture="evdi", defer_evdi_grab=True,
+    )
+    assert disp.backend == "evdi-grab"
+    assert not disp.evdi.grab
+    disp.evdi.enable_grab()
+    assert disp.evdi.grab
+
+
 def test_extend_falls_back_to_portal_without_evdi(cfg, monkeypatch):
     monkeypatch.setattr(evdi_mod, "EvdiMonitor", BrokenMonitor)
     keys = []

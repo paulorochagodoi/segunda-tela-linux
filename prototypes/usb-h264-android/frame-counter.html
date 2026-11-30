@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<title>Contador para validar o USB 1080p60</title>
+<style>
+  html, body, canvas { width: 100%; height: 100%; margin: 0; display: block; background: #111; }
+  canvas { image-rendering: pixelated; object-fit: contain; }
+</style>
+<canvas width="1920" height="1080"></canvas>
+<script>
+  const ctx = document.querySelector("canvas").getContext("2d", { alpha: false });
+  let frame = 0;
+  let flash = false;
+
+  document.addEventListener("keydown", event => {
+    if (event.code === "Space" && !event.repeat) flash = !flash;
+  });
+
+  function paint() {
+    frame++;
+    ctx.fillStyle = "#111";
+    ctx.fillRect(0, 0, 1920, 1080);
+    for (let x = frame % 160 - 160; x < 1920; x += 160) {
+      ctx.fillStyle = "#45b6f5";
+      ctx.fillRect(x, 0, 80, 1080);
+    }
+    ctx.fillStyle = "#111";
+    ctx.fillRect(0, 0, 1920, 230);
+    for (let bit = 0; bit < 16; bit++) {
+      ctx.fillStyle = ((frame >> (15 - bit)) & 1) ? "#fff" : "#333";
+      ctx.fillRect(48 + bit * 64, 46, 60, 100);
+    }
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 120px monospace";
+    ctx.fillText(String(frame).padStart(5, "0"), 1110, 137);
+    ctx.fillStyle = flash ? "#fff" : "#333";
+    ctx.fillRect(1745, 46, 120, 100);
+    requestAnimationFrame(paint);
+  }
+
+  requestAnimationFrame(paint);
+</script>
+</html>

@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">Segunda Tela USB (protótipo)</string>
+    <string name="session_token">Código de 8 dígitos</string>
+    <string name="connect">Conectar</string>
+    <string name="disconnect">Encerrar</string>
+    <string name="awaiting_usb">Aguardando o cabo e o código</string>
+    <string name="invalid_token">Informe os 8 dígitos exibidos no Linux</string>
+    <string name="connecting">Conectando…</string>
+    <string name="usb_audio">Receber áudio estéreo (experimental)</string>
+    <string name="fullscreen">Tela cheia</string>
+    <string name="video_controls">Vídeo. Toque para mostrar ou ocultar os controles.</string>
+</resources>
