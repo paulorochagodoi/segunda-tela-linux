@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">Segunda Tela USB (protótipo)</string>
+    <string name="session_token">Token da sessão USB</string>
+    <string name="connect">Conectar</string>
+    <string name="disconnect">Encerrar</string>
+    <string name="awaiting_usb">Aguardando o cabo e o token</string>
+    <string name="invalid_token">Informe o token exibido no Linux</string>
+    <string name="connecting">Conectando…</string>
+</resources>

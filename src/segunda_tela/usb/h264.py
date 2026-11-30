@@ -1,0 +1,296 @@
+"""Experimental USB AVC sender. Standalone from the VNC and WFD sessions."""
+from __future__ import annotations
+
+import argparse
+import hmac
+import logging
+import math
+import re
+import secrets
+import signal
+import socket
+import statistics
+import struct
+import threading
+import time
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from queue import Empty, SimpleQueue
+
+WIDTH, HEIGHT, FPS = 1920, 1080, 60
+PORT = 5901
+TOKEN_BYTES = 32  # ASCII hex length
+HELLO = struct.Struct(">4sHHH")
+PACKET = struct.Struct(">IQQ")  # AU bytes, sequence (one-based), relative PTS in us
+MAX_AU = 2 * 1024 * 1024
+log = logging.getLogger(__name__)
+
+
+def read_exact(sock, size: int) -> bytes:
+    data = bytearray()
+    while len(data) < size:
+        chunk = sock.recv(size - len(data))
+        if not chunk:
+            raise EOFError("registro USB incompleto")
+        data.extend(chunk)
+    return bytes(data)
+
+
+def authenticate(sock, token: bytes) -> None:
+    sock.settimeout(5)
+    if not hmac.compare_digest(read_exact(sock, TOKEN_BYTES), token):
+        raise ValueError("token USB inválido")
+    sock.sendall(HELLO.pack(b"STH1", WIDTH, HEIGHT, FPS))
+
+
+def pipeline_description(source: str, frames: int, realtime: bool) -> str:
+    if source == "evdi":
+        capture = (
+            "appsrc name=capture format=time is-live=true block=true "
+            "max-buffers=2 max-bytes=0"
+        )
+    else:
+        capture = f"videotestsrc pattern=ball num-buffers={frames} is-live={str(realtime).lower()}"
+    return (
+        f"{capture} ! video/x-raw,format=RGBx,width={WIDTH},height={HEIGHT},framerate={FPS}/1 ! "
+        "vapostproc ! video/x-raw,format=NV12 ! "
+        "vah264enc qos=false rate-control=cbr target-usage=7 key-int-max=60 "
+        "b-frames=0 ref-frames=1 bitrate=12000 ! "
+        "h264parse config-interval=-1 ! "
+        "video/x-h264,stream-format=byte-stream,alignment=au,profile=high,level=(string)4.2 ! "
+        "appsink name=encoded sync=false max-buffers=2 drop=false"
+    )
+
+
+def feed_evdi(gst, appsrc, monitor, stop: threading.Event, counts: dict, captured) -> None:
+    appsrc.set_property("caps", gst.Caps.from_string(
+        f"video/x-raw,format=RGBx,width={WIDTH},height={HEIGHT},framerate={FPS}/1"
+    ))
+    appsrc.set_property("do-timestamp", True)
+    seq = 0
+    try:
+        while not stop.is_set():
+            new_seq, frame, _damage = monitor.wait_frame_damage(seq, 0.2)
+            try:
+                if monitor.mode != (WIDTH, HEIGHT, FPS):
+                    raise RuntimeError("EVDI precisa permanecer em 1920×1080 a 60 Hz")
+                if new_seq <= seq or frame is None:
+                    continue
+                if len(frame) != WIDTH * HEIGHT * 4:
+                    raise RuntimeError("tamanho de quadro EVDI inesperado")
+                counts["evdi_skipped"] += new_seq - seq - 1 if seq else 0
+                seq = new_seq
+                capture_ns = time.perf_counter_ns()
+                buf = gst.Buffer.new_wrapped(bytes(frame))
+            finally:
+                monitor.release_frame()
+            buf.duration = gst.SECOND // FPS
+            captured.put(capture_ns)
+            if appsrc.emit("push-buffer", buf) != gst.FlowReturn.OK:
+                break
+            counts["evdi_submitted"] += 1
+    except Exception as exc:
+        counts["capture_error"] = exc
+        log.exception("Falha na captura EVDI")
+        appsrc.emit("end-of-stream")
+
+
+def wait_for_extended_mode(display) -> None:
+    from ..display.randr import check_layout
+
+    deadline = time.monotonic() + 15
+    while True:
+        mode = display.evdi.mode
+        if getattr(display.layout, "status", None) == "extended" and mode == (WIDTH, HEIGHT, FPS):
+            return
+        if time.monotonic() >= deadline:
+            raise RuntimeError("ative a saída EVDI estendida em 1920×1080 a 60 Hz")
+        log.info("Aguardando a saída EVDI estendida em 1920×1080 a 60 Hz")
+        time.sleep(1)
+        display.layout = check_layout()
+
+
+def encode(sock, source: str, frames: int, realtime: bool, evdi_poll_fps: int = FPS) -> None:
+    import gi
+
+    gi.require_version("Gst", "1.0")
+    from gi.repository import GLib, Gst
+
+    Gst.init(None)
+    try:
+        pipeline = Gst.parse_launch(pipeline_description(source, frames, realtime))
+    except GLib.Error as exc:
+        raise RuntimeError(f"pipeline H.264 indisponível: {exc.message}") from exc
+    out = pipeline.get_by_name("encoded")
+    bus = pipeline.get_bus()
+    display = feeder = None
+    stop = threading.Event()
+    counts = {"evdi_skipped": 0, "evdi_submitted": 0}
+    first_pts = last_pts = None
+    n = byte_count = 0
+    send_times = deque(maxlen=6000)
+    capture_times = deque(maxlen=6000)
+    captured = SimpleQueue()
+    start = report = time.monotonic()
+    try:
+        if source == "evdi":
+            from ..display.virtual import create_virtual_display
+
+            display = create_virtual_display(WIDTH, HEIGHT, fps=FPS, capture="evdi")
+            wait_for_extended_mode(display)
+            # Keep the advertised 1080p60 EDID. Only this session may
+            # request capture more often to avoid missing composer vblanks.
+            display.evdi.fps = evdi_poll_fps
+            log.info("EVDI modo=%s máximo de pedidos=%d/s", display.evdi.mode, evdi_poll_fps)
+        if pipeline.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
+            raise RuntimeError("GStreamer recusou iniciar o pipeline")
+        start = report = time.monotonic()
+        if display is not None:
+            feeder = threading.Thread(
+                target=feed_evdi, args=(Gst, pipeline.get_by_name("capture"), display.evdi, stop, counts, captured),
+                name="usb-h264-evdi", daemon=True,
+            )
+            feeder.start()
+        last_n = 0
+        while frames == 0 or n < frames:
+            sample = out.emit("try-pull-sample", Gst.SECOND // 5)
+            message = bus.pop_filtered(Gst.MessageType.ERROR)
+            if message is not None:
+                cause, debug = message.parse_error()
+                raise RuntimeError(f"{cause} ({debug})")
+            if "capture_error" in counts:
+                raise RuntimeError("captura EVDI interrompida") from counts["capture_error"]
+            if sample is not None:
+                buf = sample.get_buffer()
+                if not 0 < buf.get_size() <= MAX_AU:
+                    raise ValueError("tamanho H.264 fora do limite")
+                if buf.pts == Gst.CLOCK_TIME_NONE or (last_pts is not None and buf.pts <= last_pts):
+                    raise RuntimeError("PTS H.264 ausente, repetido ou fora de ordem")
+                if first_pts is None:
+                    first_pts = buf.pts
+                    log.info("H.264 negociado %s", sample.get_caps().to_string())
+                last_pts = buf.pts
+                payload = buf.extract_dup(0, buf.get_size())
+                before_send = time.perf_counter_ns()
+                if source == "evdi":
+                    try:
+                        capture_times.append((before_send - captured.get_nowait()) / 1_000_000)
+                    except Empty as exc:
+                        raise RuntimeError("AU sem quadro EVDI correspondente") from exc
+                sock.sendall(PACKET.pack(len(payload), n + 1, (buf.pts - first_pts) // 1000) + payload)
+                send_times.append((time.perf_counter_ns() - before_send) / 1_000_000)
+                n += 1
+                byte_count += len(payload)
+            elif out.get_property("eos"):
+                break
+            now = time.monotonic()
+            if now - report >= 5:
+                log.info("janela AUs=%.2f/s EVDI acumulado=%s", (n - last_n) / (now - report), counts)
+                report, last_n = now, n
+        if (frames and n != frames) or n == 0:
+            raise RuntimeError(f"stream terminou com {n} AUs de {frames or 'tamanho indefinido'}")
+        sock.sendall(PACKET.pack(0, n + 1, 0))
+    finally:
+        elapsed = time.monotonic() - start
+        stop.set()
+        pipeline.set_state(Gst.State.NULL)
+        if feeder is not None:
+            feeder.join(timeout=2)
+        if display is not None:
+            display.close()
+        if send_times:
+            log.info(
+                "host AUs=%d duração=%.3fs fps=%.2f H264=%.2f Mbit/s "
+                "send mediana=%.3fms p95=%.3fms (%d amostras recentes) %s",
+                n, elapsed, n / elapsed, byte_count * 8 / elapsed / 1e6,
+                statistics.median(send_times), percentile_95(send_times), len(send_times), counts,
+            )
+
+        if capture_times:
+            log.info("EVDI entregue → AU mediana=%.3fms p95=%.3fms (%d amostras recentes)",
+                     statistics.median(capture_times), percentile_95(capture_times), len(capture_times))
+
+
+def percentile_95(samples) -> float:
+    return sorted(samples)[math.ceil(0.95 * len(samples)) - 1]
+
+
+def drain_local(conn, token: bytes) -> int:
+    with conn:
+        conn.settimeout(10)
+        conn.sendall(token)
+        assert HELLO.unpack(read_exact(conn, HELLO.size)) == (b"STH1", WIDTH, HEIGHT, FPS)
+        count, last_pts = 0, -1
+        while True:
+            size, seq, pts = PACKET.unpack(read_exact(conn, PACKET.size))
+            if seq != count + 1:
+                raise ValueError("sequência de quadros inválida")
+            if size == 0 and pts == 0:
+                return count
+            if not 0 < size <= MAX_AU or pts <= last_pts:
+                raise ValueError("tamanho ou PTS do quadro inválido")
+            data = read_exact(conn, size)
+            if not data.startswith((b"\x00\x00\x01", b"\x00\x00\x00\x01")):
+                raise ValueError("AU H.264 sem código inicial Annex B")
+            if count == 0:
+                nals = re.split(rb"\x00\x00\x00?\x01", data)
+                sps = next((nal for nal in nals if nal and nal[0] & 31 == 7), b"")
+                if len(sps) < 4 or (sps[1], sps[3]) != (100, 42):
+                    raise ValueError("SPS precisa declarar H.264 High 4.2")
+                if not any(nal and nal[0] & 31 == 8 for nal in nals):
+                    raise ValueError("PPS ausente no primeiro quadro")
+                log.info("socket local verificou SPS High 4.2 e PPS")
+            count, last_pts = seq, pts
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", choices=("synthetic", "evdi"), default="synthetic")
+    parser.add_argument("--frames", type=int, help="padrão: 600 no sintético e ilimitado com EVDI")
+    parser.add_argument("--evdi-poll-fps", type=int, choices=(60, 90, 120), default=60,
+                        help="limite de solicitações EVDI neste protótipo")
+    parser.add_argument("--realtime", action="store_true", help="cadenciar fonte sintética a 60 fps")
+    parser.add_argument("--listen", action="store_true", help="ouvir só em 127.0.0.1 para adb reverse manual")
+    args = parser.parse_args()
+    frames = args.frames if args.frames is not None else (600 if args.source == "synthetic" else 0)
+    if frames < 0 or (args.source == "synthetic" and frames == 0):
+        parser.error("use --frames positivo no modo sintético e ≥0 com EVDI")
+    if args.source == "evdi" and not args.listen:
+        parser.error("EVDI cria uma saída real e exige --listen explícito")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    token = secrets.token_hex(16).encode("ascii")
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    try:
+        if args.listen:
+            with socket.create_server(("127.0.0.1", PORT)) as server:
+                print(f"Porta USB {PORT}. Token desta sessão: {token.decode('ascii')}", flush=True)
+                while True:
+                    conn, _ = server.accept()
+                    with conn:
+                        conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                        try:
+                            authenticate(conn, token)
+                        except (OSError, EOFError, ValueError):
+                            log.warning("Conexão USB recusada na autenticação")
+                            continue
+                        encode(conn, args.source, frames, args.realtime, args.evdi_poll_fps)
+                        break
+        else:
+            host, receiver = socket.socketpair()
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                counted = pool.submit(drain_local, receiver, token)
+                with host:
+                    authenticate(host, token)
+                    encode(host, args.source, frames, args.realtime)
+                log.info("socket local recebeu %d AUs", counted.result())
+        return 0
+    except KeyboardInterrupt:
+        log.info("USB H.264 encerrado por sinal")
+        return 130
+    except (OSError, EOFError, RuntimeError, ValueError, ImportError) as exc:
+        log.error("USB H.264 interrompido: %s", exc)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
