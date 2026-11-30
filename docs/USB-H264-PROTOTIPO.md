@@ -1,4 +1,4 @@
-# Protótipo USB H.264 a 1920×1080
+# Protótipo USB H.264 a 1920×1200
 
 O host Linux captura a saída estendida com EVDI e usa GStreamer com
 `vapostproc` e `vah264enc`. O receptor Android seleciona um decodificador
@@ -24,7 +24,7 @@ PYTHONPATH=src /usr/bin/python3 -m segunda_tela.usb.h264 --frames 600 --realtime
 
 O primeiro mede a vazão máxima da rota e o segundo mede a cadência com fonte
 de 60 Hz. A validação local confere 600 unidades H.264 (AUs), sequência, timestamps
-crescentes, perfil High nível 4.2 no SPS, PPS e marcador de fim. Uma AU
+crescentes, perfil High nível 5.0 no SPS, PPS e marcador de fim. Uma AU
 carrega um quadro codificado. O encoder não usa quadros B. A vazão informada
 é a do vídeo produzido. A vazão física do cabo será medida no tablet.
 A base USB contém a captura RGBx e o acesso aos quadros com dano,
@@ -41,7 +41,7 @@ gradle -p prototypes/usb-h264-android :app:assembleDebug :app:lintDebug
 O APK de depuração sai em
 `prototypes/usb-h264-android/app/build/outputs/apk/debug/app-debug.apk`.
 O receptor requer Android 11 ou superior. Ele pede ao sistema uma camada de
-60 Hz e testa o suporte anunciado pelo decoder a 1080p60 High 4.2.
+60 Hz e testa o suporte anunciado pelo decoder a 1920×1200p60 High 5.0.
 A frequência real do painel e a capacidade do decoder precisam ser medidas.
 
 ## Visualização no tablet
@@ -51,9 +51,10 @@ as estatísticas e as barras do sistema. Toque no vídeo ou use Voltar para
 mostrar os controles. O botão **Tela cheia** permite retornar à visualização.
 Um gesto na borda revela temporariamente as barras do Android.
 
-A imagem preserva a proporção 16:9 de 1920×1080. Um painel de 2880×1800
-tem proporção 16:10 e usa uma imagem de até 2880×1620, com faixas pretas
-inevitáveis. O receptor também usa fundo preto ao mostrar os controles.
+A imagem usa 1920×1200 (16:10), o mesmo aspecto do eDP do notebook e do
+Tab S10 FE em landscape (2880×1800). O SurfaceView preenche a tela sem
+letterbox quando o aspecto bate; se sobrar faixa, encaixa sem cortar.
+O receptor também usa fundo preto ao mostrar os controles.
 
 ## Validação no Galaxy Tab S10 FE
 
@@ -66,7 +67,7 @@ inevitáveis. O receptor também usa fundo preto ao mostrar os controles.
    VNC. O Linux aceita até 8 tentativas inválidas por sessão antes de encerrar
    o pareamento; após a conexão legítima, o aceite fecha.
 2. Confirme no compositor que a saída EVDI está **estendida**, em
-   1920×1080 a 60 Hz. Mantenha o bVNC fora da sessão e o receptor em primeiro
+   1920×1200 a 60 Hz. Mantenha o bVNC fora da sessão e o receptor em primeiro
    plano. Abra `prototypes/usb-h264-android/frame-counter.html` em tela
    cheia na nova saída. O padrão se move em todos os quadros. O contador
    decimal e as 16 células binárias identificam as mudanças. Espaço alterna
