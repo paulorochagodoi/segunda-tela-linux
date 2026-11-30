@@ -4,7 +4,11 @@ O host Linux captura a saída estendida com EVDI e usa GStreamer com
 `vapostproc` e `vah264enc`. O receptor Android seleciona um decodificador
 MediaCodec por hardware e renderiza direto numa Surface. A entrada do
 protótipo é só no Linux. O modo USB-VNC e o Wi-Fi continuam com seus próprios
-caminhos. O protótipo tem resolução fixa e encerra se o modo EVDI mudar.
+caminhos. O protótipo encerra quando perde o modo fixo ou a comprovação de
+que a saída desta sessão está estendida. O host confere o conector DRM e o
+layout antes de transmitir cada quadro. A consulta ao compositor e o envio
+são operações separadas. Não mude o layout durante uma transmissão.
+O caminho de abertura sem índice DRM conhecido fica indisponível neste modo.
 
 Localmente, use Python com PyGObject e GStreamer com os plugins VA, H.264 e
 appsink. Os dois comandos abaixo usam o padrão sintético de bola e um socket
@@ -39,8 +43,8 @@ A frequência real do painel e a capacidade do decoder precisam ser medidas.
 
 ## Validação no Galaxy Tab S10 FE
 
-1. Com autorização para instalar e testar, desbloqueie o tablet, coloque-o na horizontal, instale o
-   APK e confirme a conexão USB. Configure o túnel temporário com
+1. Com autorização para instalar e testar, desbloqueie o tablet, coloque-o
+   na horizontal, instale o APK e confirme a conexão USB. Configure o túnel temporário com
    `adb reverse --no-rebind tcp:5901 tcp:5901` e inicie no Linux
    `PYTHONPATH=src /usr/bin/python3 -m segunda_tela.usb.h264 --source evdi --listen`.
    Digite o token temporário no app. O servidor escuta só em `127.0.0.1` e o
@@ -59,19 +63,22 @@ A frequência real do painel e a capacidade do decoder precisam ser medidas.
    EVDI com a de codificação e a vazão JPEG do modo legado separadamente.
    Se a captura limitar a taxa, repita com `--evdi-poll-fps 90` ou `120`.
    Essa opção muda só os pedidos desta instância do protótipo.
-4. Confirme a apresentação física do contador com gravação externa contínua
-   a 240 fps, sem interpolação, ou com instrumentação equivalente que prove
-   apresentação e identifique cada quadro. Conte valores distintos na janela
-   cronometrada de 180 s, valores saltados e repetições inesperadas. Um painel
-   a 90 Hz pode manter o mesmo quadro por mais de uma atualização física.
-   Para a meta de 60/s, exija pelo menos 10.800 quadros distintos e reporte
-   também a cadência por segundo, as pausas e desconexões. O callback
-   MediaCodec é útil para o diagnóstico, mas pode ser entregue em lote e
-   não verifica os pixels do painel.
-5. Para latência óptica, filme a tecla de teste e a mudança do quadrado no
-   tablet no mesmo vídeo. Repita e reporte mediana/p95. No software, reporte
-   também EVDI entregue → AU, tempo do envio e chegada → Surface. Esses
-   intervalos usam relógios locais. Não os some como latência óptica.
+4. Confirme a apresentação na camada de vídeo do SurfaceFlinger por
+   180 s. No Perfetto, confirme se a fonte `android.surfaceflinger.frame`
+   entrega eventos `PRESENT_FENCE` da camada do protótipo com números de
+   quadro e timestamps. Se indisponível, use `dumpsys SurfaceFlinger --latency`
+   com o nome exato da camada e colete amostras a intervalos menores que o
+   histórico retornado. Deduplique os registros e descarte timestamps
+   inválidos ou pendentes. Cruze a sequência e os timestamps com o log
+   `SegundaTelaUsbFrame`. Um painel de 90 Hz pode manter o mesmo quadro por
+   mais de uma atualização. Exija pelo menos 10.800 quadros distintos
+   efetivamente apresentados. Registre taxa por segundo, perdas, repetições,
+   pausas e desconexões. Se os dados do Android forem insuficientes para
+   distinguir a apresentação, indique que a medida é parcial.
+5. Reporte EVDI entregue → AU, verificação do layout, tempo de envio e
+   chegada → Surface separadamente. O cruzamento com o SurfaceFlinger usa os
+   timestamps da apresentação no Android. Os relógios do Linux e do
+   Android são independentes. Esses intervalos não medem a latência óptica.
 6. Ao encerrar, feche o receptor e o host, remova o túnel de teste com
    `adb reverse --remove tcp:5901` e confirme que o EVDI foi desconectado.
 

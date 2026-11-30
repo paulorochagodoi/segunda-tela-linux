@@ -7,6 +7,7 @@ import logging
 import math
 import re
 import secrets
+import select
 import signal
 import socket
 import statistics
@@ -15,20 +16,27 @@ import threading
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from queue import Empty, SimpleQueue
 
 WIDTH, HEIGHT, FPS = 1920, 1080, 60
 PORT = 5901
 TOKEN_BYTES = 32  # ASCII hex length
+AUTH_TIMEOUT = 5
 HELLO = struct.Struct(">4sHHH")
 PACKET = struct.Struct(">IQQ")  # AU bytes, sequence (one-based), relative PTS in us
 MAX_AU = 2 * 1024 * 1024
 log = logging.getLogger(__name__)
 
 
-def read_exact(sock, size: int) -> bytes:
+def read_exact(sock, size: int, *, deadline: float | None = None) -> bytes:
     data = bytearray()
     while len(data) < size:
+        if deadline is not None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("prazo de autenticação excedido")
+            sock.settimeout(remaining)
         chunk = sock.recv(size - len(data))
         if not chunk:
             raise EOFError("registro USB incompleto")
@@ -37,10 +45,15 @@ def read_exact(sock, size: int) -> bytes:
 
 
 def authenticate(sock, token: bytes) -> None:
-    sock.settimeout(5)
-    if not hmac.compare_digest(read_exact(sock, TOKEN_BYTES), token):
+    deadline = time.monotonic() + AUTH_TIMEOUT
+    if not hmac.compare_digest(read_exact(sock, TOKEN_BYTES, deadline=deadline), token):
         raise ValueError("token USB inválido")
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("prazo de autenticação excedido")
+    sock.settimeout(remaining)
     sock.sendall(HELLO.pack(b"STH1", WIDTH, HEIGHT, FPS))
+    sock.settimeout(5)
 
 
 def pipeline_description(source: str, frames: int, realtime: bool) -> str:
@@ -95,19 +108,62 @@ def feed_evdi(gst, appsrc, monitor, stop: threading.Event, counts: dict, capture
         appsrc.emit("end-of-stream")
 
 
-def wait_for_extended_mode(display) -> None:
-    from ..display.randr import check_layout
+def require_receiver(sock) -> None:
+    # The receiver sends nothing after authentication. Readability means the
+    # peer has closed or violated the protocol, even with no frames to send.
+    if select.select([sock], [], [], 0)[0]:
+        raise ConnectionError("receptor encerrou ou enviou dados após a autenticação")
 
+
+def owns_connector(connector: Path, edid: bytes) -> bool:
+    try:
+        return (connector / "edid").read_bytes() == edid
+    except OSError:
+        return False
+
+
+def extended_output(connector: Path, edid: bytes, layout) -> bool:
+    from ..display.randr import evdi_status
+
+    name = connector.name.split("-", 1)[1]
+    matches = [out for out in layout.outputs if out.name == name]
+    enabled = [out for out in layout.outputs if out.enabled]
+    return (
+        owns_connector(connector, edid)
+        and len(matches) == 1
+        and len(enabled) >= 2
+        and all(out.position is not None and out.logical_size for out in enabled)
+        and evdi_status(layout, {name}).ok
+    )
+
+
+def query_extended_output(connector: Path, edid: bytes) -> bool:
+    from ..display.randr import query_layout
+
+    return extended_output(connector, edid, query_layout(timeout=0.15))
+
+
+def wait_for_extended_mode(monitor, sock, drm: Path = Path("/sys/class/drm")) -> Path:
+    if monitor.card is None:
+        raise RuntimeError("o dispositivo EVDI aberto não pôde ser identificado pelo índice DRM")
     deadline = time.monotonic() + 15
     while True:
-        mode = display.evdi.mode
-        if getattr(display.layout, "status", None) == "extended" and mode == (WIDTH, HEIGHT, FPS):
-            return
+        require_receiver(sock)
+        matches = [
+            path for path in drm.glob(f"card{monitor.card}-*")
+            if owns_connector(path, monitor.edid)
+        ]
+        if len(matches) == 1 and monitor.mode == (WIDTH, HEIGHT, FPS):
+            if query_extended_output(matches[0], monitor.edid):
+                return matches[0]
         if time.monotonic() >= deadline:
-            raise RuntimeError("ative a saída EVDI estendida em 1920×1080 a 60 Hz")
-        log.info("Aguardando a saída EVDI estendida em 1920×1080 a 60 Hz")
-        time.sleep(1)
-        display.layout = check_layout()
+            raise RuntimeError("ative a saída EVDI desta sessão como estendida em 1920×1080 a 60 Hz")
+        log.info("Aguardando a saída EVDI estendida desta sessão")
+        time.sleep(0.25)
+
+
+def send_end(sock, next_seq: int) -> None:
+    sock.sendall(PACKET.pack(0, next_seq, 0))
 
 
 def encode(sock, source: str, frames: int, realtime: bool, evdi_poll_fps: int = FPS) -> None:
@@ -123,21 +179,23 @@ def encode(sock, source: str, frames: int, realtime: bool, evdi_poll_fps: int = 
         raise RuntimeError(f"pipeline H.264 indisponível: {exc.message}") from exc
     out = pipeline.get_by_name("encoded")
     bus = pipeline.get_bus()
-    display = feeder = None
+    display = feeder = connector = None
     stop = threading.Event()
     counts = {"evdi_skipped": 0, "evdi_submitted": 0}
     first_pts = last_pts = None
     n = byte_count = 0
     send_times = deque(maxlen=6000)
     capture_times = deque(maxlen=6000)
+    layout_times = deque(maxlen=6000)
     captured = SimpleQueue()
     start = report = time.monotonic()
     try:
+        require_receiver(sock)
         if source == "evdi":
             from ..display.virtual import create_virtual_display
 
             display = create_virtual_display(WIDTH, HEIGHT, fps=FPS, capture="evdi")
-            wait_for_extended_mode(display)
+            connector = wait_for_extended_mode(display.evdi, sock)
             # Keep the advertised 1080p60 EDID. Only this session may
             # request capture more often to avoid missing composer vblanks.
             display.evdi.fps = evdi_poll_fps
@@ -153,13 +211,23 @@ def encode(sock, source: str, frames: int, realtime: bool, evdi_poll_fps: int = 
             feeder.start()
         last_n = 0
         while frames == 0 or n < frames:
+            require_receiver(sock)
             sample = out.emit("try-pull-sample", Gst.SECOND // 5)
+            coded_at = time.perf_counter_ns()
             message = bus.pop_filtered(Gst.MessageType.ERROR)
             if message is not None:
                 cause, debug = message.parse_error()
                 raise RuntimeError(f"{cause} ({debug})")
             if "capture_error" in counts:
                 raise RuntimeError("captura EVDI interrompida") from counts["capture_error"]
+            require_receiver(sock)
+            if connector is not None:
+                check_started = time.perf_counter_ns()
+                if not query_extended_output(connector, display.evdi.edid):
+                    sock.settimeout(0.2)
+                    send_end(sock, n + 1)
+                    raise RuntimeError("transmissão suspensa: saída EVDI deixou de estar comprovadamente estendida")
+                layout_times.append((time.perf_counter_ns() - check_started) / 1_000_000)
             if sample is not None:
                 buf = sample.get_buffer()
                 if not 0 < buf.get_size() <= MAX_AU:
@@ -174,7 +242,7 @@ def encode(sock, source: str, frames: int, realtime: bool, evdi_poll_fps: int = 
                 before_send = time.perf_counter_ns()
                 if source == "evdi":
                     try:
-                        capture_times.append((before_send - captured.get_nowait()) / 1_000_000)
+                        capture_times.append((coded_at - captured.get_nowait()) / 1_000_000)
                     except Empty as exc:
                         raise RuntimeError("AU sem quadro EVDI correspondente") from exc
                 sock.sendall(PACKET.pack(len(payload), n + 1, (buf.pts - first_pts) // 1000) + payload)
@@ -189,7 +257,7 @@ def encode(sock, source: str, frames: int, realtime: bool, evdi_poll_fps: int = 
                 report, last_n = now, n
         if (frames and n != frames) or n == 0:
             raise RuntimeError(f"stream terminou com {n} AUs de {frames or 'tamanho indefinido'}")
-        sock.sendall(PACKET.pack(0, n + 1, 0))
+        send_end(sock, n + 1)
     finally:
         elapsed = time.monotonic() - start
         stop.set()
@@ -209,6 +277,9 @@ def encode(sock, source: str, frames: int, realtime: bool, evdi_poll_fps: int = 
         if capture_times:
             log.info("EVDI entregue → AU mediana=%.3fms p95=%.3fms (%d amostras recentes)",
                      statistics.median(capture_times), percentile_95(capture_times), len(capture_times))
+        if layout_times:
+            log.info("verificação de layout mediana=%.3fms p95=%.3fms (%d amostras recentes)",
+                     statistics.median(layout_times), percentile_95(layout_times), len(layout_times))
 
 
 def percentile_95(samples) -> float:

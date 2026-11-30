@@ -279,6 +279,7 @@ class EvdiMonitor:
         self.on_mode_changed: Optional[Callable[[int, int, int], None]] = None
         self._lib: Optional[ctypes.CDLL] = None
         self._handle: Optional[int] = None
+        self.card: Optional[int] = None  # known only when opened by index
         self._thread: Optional[threading.Thread] = None
         self._running = False
         self._frame_lock = threading.Condition()
@@ -313,6 +314,7 @@ class EvdiMonitor:
             raise EvdiError(f"kernel module evdi not loaded.\n{SETUP_HINT}")
         self._lib = load_libevdi()
         handle = None
+        self.card = None
         tried: list[str] = []
         # Prefer an existing evdi card (created by setup-evdi.sh / initial_device_count):
         # evdi_open_attached_to(NULL) may try to *add* a device via sysfs, which needs root.
@@ -326,6 +328,7 @@ class EvdiMonitor:
                 continue
             handle = self._lib.evdi_open(card)
             if handle:
+                self.card = card
                 log.info("EVDI: using /dev/dri/card%d", card)
                 break
             tried.append(f"card{card}: evdi_open falhou (em uso por outro processo?)")
@@ -359,6 +362,7 @@ class EvdiMonitor:
                 self._lib.evdi_close(self._handle)
             finally:
                 self._handle = None
+                self.card = None
                 log.info("EVDI disconnected")
 
     def enable_grab(self) -> None:

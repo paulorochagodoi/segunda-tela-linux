@@ -49,6 +49,8 @@ final class UsbReceiver implements Runnable {
         }
     }
 
+    private static final Packet END = new Packet(null, 0, 0);
+
     private final Surface surface;
     private final byte[] token;
     private final Status listener;
@@ -57,7 +59,6 @@ final class UsbReceiver implements Runnable {
     private final Metrics metrics = new Metrics();
     private volatile Socket connection;
     private volatile String readerFailure;
-    private volatile boolean readerEnded;
 
     UsbReceiver(Surface surface, String token, Status listener) {
         this.surface = surface;
@@ -97,7 +98,7 @@ final class UsbReceiver implements Runnable {
             reader.interrupt();
             joinReader(reader);
         }
-        String result = reason + " | " + metrics.summary(System.nanoTime());
+        String result = reason + " | " + metrics.completeness() + " | " + metrics.summary(System.nanoTime());
         Log.i(TAG, result);
         listener.update(this, result, true);
     }
@@ -150,7 +151,13 @@ final class UsbReceiver implements Runnable {
         } finally {
             Arrays.fill(token, (byte) 0);
             connection = null;
-            readerEnded = true;
+            if (!closed.get()) {
+                try {
+                    packets.put(END);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
         }
     }
 
@@ -158,9 +165,8 @@ final class UsbReceiver implements Runnable {
         Packet next = null;
         while (!closed.get() && next == null) {
             next = packets.poll(100, TimeUnit.MILLISECONDS);
-            if (next == null && readerEnded) return;
         }
-        if (next == null) return;
+        if (next == null || next == END) return;
         MediaFormat format = MediaFormat.createVideoFormat(MIME, WIDTH, HEIGHT);
         format.setInteger(MediaFormat.KEY_FRAME_RATE, FPS);
         format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh);
@@ -182,7 +188,12 @@ final class UsbReceiver implements Runnable {
             try {
                 codec.configure(format, surface, null, 0);
                 codec.setOnFrameRenderedListener(
-                        (unused, pts, presentedNs) -> metrics.presented(pts, presentedNs),
+                        (unused, pts, presentedNs) -> {
+                            long seq = metrics.presented(pts, presentedNs);
+                            if (seq != 0) {
+                                Log.i(TAG + "Frame", "seq=" + seq + " ptsUs=" + pts + " surfaceNs=" + presentedNs);
+                            }
+                        },
                         new Handler(callbackThread.getLooper()));
                 codec.start();
                 decodePackets(codec, next);
@@ -201,10 +212,10 @@ final class UsbReceiver implements Runnable {
         long eosDeadline = Long.MAX_VALUE;
         while (!closed.get()) {
             if (next == null) next = packets.poll();
-            if (eosDeadline == Long.MAX_VALUE && (next != null || readerEnded)) {
+            if (eosDeadline == Long.MAX_VALUE && next != null) {
                 int input = codec.dequeueInputBuffer(0);
                 if (input >= 0) {
-                    if (next != null) {
+                    if (next != END) {
                         ByteBuffer buffer = codec.getInputBuffer(input);
                         if (buffer == null || buffer.capacity() < next.data.length) {
                             throw new IOException("buffer de entrada do decoder insuficiente");
@@ -229,7 +240,10 @@ final class UsbReceiver implements Runnable {
                 } else {
                     codec.releaseOutputBuffer(output, false);
                 }
-                if (eos) break;
+                if (eos) {
+                    if (readerFailure == null) metrics.awaitPresentations(closed);
+                    break;
+                }
             }
             long now = System.nanoTime();
             if (now >= eosDeadline) throw new IOException("decoder não drenou após o fim do stream");
@@ -290,6 +304,7 @@ final class UsbReceiver implements Runnable {
         private long received, inputs, outputs, unique, repeats, unmatched, gaps, lastSeq;
         private long firstNs, lastNs, latencyTotal, latencySamples, worstGapNs, stalls;
         private long lastReported, lastReportNs;
+        private boolean cleanCallbackDrain;
 
         synchronized void received(long seq) {
             received = seq;
@@ -306,7 +321,7 @@ final class UsbReceiver implements Runnable {
             outputs++;
         }
 
-        synchronized void presented(long pts, long presentationNs) {
+        synchronized long presented(long pts, long presentationNs) {
             long seq = 0;
             for (long id = inputs; id > Math.max(0, inputs - HISTORY); id--) {
                 if (ptsHistory[(int) (id % HISTORY)] == pts) {
@@ -316,11 +331,11 @@ final class UsbReceiver implements Runnable {
             }
             if (seq == 0) {
                 unmatched++;
-                return;
+                return 0;
             }
             if (seq <= lastSeq) {
                 repeats++;
-                return;
+                return 0;
             }
             gaps += seq - lastSeq - 1;
             lastSeq = seq;
@@ -337,6 +352,24 @@ final class UsbReceiver implements Runnable {
                 latencyTotal += delay;
                 latencySamples++;
             }
+            notifyAll();
+            return seq;
+        }
+
+        synchronized void awaitPresentations(AtomicBoolean closed) throws InterruptedException {
+            long deadline = System.nanoTime() + 500_000_000L;
+            while (unique < outputs && !closed.get()) {
+                long remaining = deadline - System.nanoTime();
+                if (remaining <= 0) break;
+                TimeUnit.NANOSECONDS.timedWait(this, remaining);
+            }
+            cleanCallbackDrain = !closed.get() && unique == outputs;
+        }
+
+        synchronized String completeness() {
+            if (cleanCallbackDrain && unique == inputs && inputs == received) return "contagem completa";
+            return "contagem parcial (recebidos=" + received + ", enviados à Surface=" + outputs
+                    + ", callbacks únicos=" + unique + ")";
         }
 
         synchronized String summary(long now) {

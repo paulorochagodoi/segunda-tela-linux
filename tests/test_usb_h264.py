@@ -83,3 +83,61 @@ def test_usb_h264_capture_does_not_repeat_previous_evdi_publication():
     assert counts == {"evdi_skipped": 1, "evdi_submitted": 2}
     assert len(released) == 3
     assert len(pushed) == captured.qsize() == 2
+
+
+def test_usb_h264_authentication_deadline_covers_partial_reads(monkeypatch):
+    clock = iter((10.0, 10.0, 14.9, 15.1))
+    monkeypatch.setattr(h264.time, "monotonic", lambda: next(clock))
+    timeouts = []
+    peer = SimpleNamespace(settimeout=timeouts.append, recv=lambda _size: b"a")
+    with pytest.raises(TimeoutError, match="prazo de autenticação"):
+        h264.authenticate(peer, b"a" * h264.TOKEN_BYTES)
+    assert timeouts == pytest.approx([5.0, 0.1])
+
+
+def test_usb_h264_reports_receiver_eof_without_an_encoded_frame():
+    host, peer = socket.socketpair()
+    with host, peer:
+        h264.require_receiver(host)
+        peer.close()
+        with pytest.raises(ConnectionError, match="receptor encerrou"):
+            h264.require_receiver(host)
+
+
+def test_usb_h264_layout_rejects_mirror_unknown_geometry_and_other_edid(tmp_path):
+    from segunda_tela.display.randr import Layout, Output
+
+    connector = tmp_path / "card7-DVI-I-2"
+    connector.mkdir()
+    (connector / "edid").write_bytes(b"edid desta sessao")
+    panel = Output("eDP-1", x=0, y=0, width=1920, height=1080)
+    target = Output("DVI-I-2", x=1920, y=0, width=1920, height=1080)
+    other_evdi = Output("DVI-I-1", x=3840, y=0, width=1920, height=1080)
+    layout = Layout("cosmic-randr", [panel, target, other_evdi])
+
+    assert h264.extended_output(connector, b"edid desta sessao", layout)
+    assert not h264.extended_output(connector, b"outro edid", layout)
+    target.mirroring = panel.name
+    assert not h264.extended_output(connector, b"edid desta sessao", layout)
+    target.mirroring = None
+    target.x = 0
+    assert not h264.extended_output(connector, b"edid desta sessao", layout)
+    target.x = None
+    assert not h264.extended_output(connector, b"edid desta sessao", layout)
+    layout.outputs.remove(target)
+    assert not h264.extended_output(connector, b"edid desta sessao", layout)
+
+
+def test_usb_h264_wait_binds_the_open_card_with_exact_edid(tmp_path, monkeypatch):
+    edid = b"edid desta sessao"
+    for name, data in (("card8-DVI-I-2", edid), ("card7-DVI-I-1", b"wrong"), ("card7-DVI-I-3", edid)):
+        path = tmp_path / name
+        path.mkdir()
+        (path / "edid").write_bytes(data)
+    checked = []
+    monkeypatch.setattr(h264, "query_extended_output", lambda path, _edid: checked.append(path) or True)
+    monitor = SimpleNamespace(card=7, edid=edid, mode=(1920, 1080, 60))
+    host, peer = socket.socketpair()
+    with host, peer:
+        assert h264.wait_for_extended_mode(monitor, host, tmp_path) == tmp_path / "card7-DVI-I-3"
+    assert checked == [tmp_path / "card7-DVI-I-3"]
