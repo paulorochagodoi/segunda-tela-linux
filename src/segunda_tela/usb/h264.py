@@ -19,6 +19,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from queue import Empty, SimpleQueue
 
+from .wayland_guard import LayoutChanged, OutputGeneration
+
 WIDTH, HEIGHT, FPS = 1920, 1080, 60
 PORT = 5901
 TOKEN_BYTES = 32  # ASCII hex length
@@ -75,7 +77,9 @@ def pipeline_description(source: str, frames: int, realtime: bool) -> str:
     )
 
 
-def feed_evdi(gst, appsrc, monitor, stop: threading.Event, counts: dict, captured) -> None:
+def feed_evdi(
+    gst, appsrc, monitor, stop: threading.Event, counts: dict, captured, generation: int,
+) -> None:
     appsrc.set_property("caps", gst.Caps.from_string(
         f"video/x-raw,format=RGBx,width={WIDTH},height={HEIGHT},framerate={FPS}/1"
     ))
@@ -98,7 +102,7 @@ def feed_evdi(gst, appsrc, monitor, stop: threading.Event, counts: dict, capture
             finally:
                 monitor.release_frame()
             buf.duration = gst.SECOND // FPS
-            captured.put(capture_ns)
+            captured.put((capture_ns, generation))
             if appsrc.emit("push-buffer", buf) != gst.FlowReturn.OK:
                 break
             counts["evdi_submitted"] += 1
@@ -140,7 +144,8 @@ def extended_output(connector: Path, edid: bytes, layout) -> bool:
 def query_extended_output(connector: Path, edid: bytes) -> bool:
     from ..display.randr import query_layout
 
-    return extended_output(connector, edid, query_layout(timeout=0.15))
+    layout = query_layout(timeout=0.15)
+    return layout.tool == "cosmic-randr" and extended_output(connector, edid, layout)
 
 
 def wait_for_extended_mode(monitor, sock, drm: Path = Path("/sys/class/drm")) -> Path:
@@ -179,7 +184,8 @@ def encode(sock, source: str, frames: int, realtime: bool, evdi_poll_fps: int = 
         raise RuntimeError(f"pipeline H.264 indisponível: {exc.message}") from exc
     out = pipeline.get_by_name("encoded")
     bus = pipeline.get_bus()
-    display = feeder = connector = None
+    display = feeder = connector = guard = None
+    generation = None
     stop = threading.Event()
     counts = {"evdi_skipped": 0, "evdi_submitted": 0}
     first_pts = last_pts = None
@@ -194,8 +200,17 @@ def encode(sock, source: str, frames: int, realtime: bool, evdi_poll_fps: int = 
         if source == "evdi":
             from ..display.virtual import create_virtual_display
 
-            display = create_virtual_display(WIDTH, HEIGHT, fps=FPS, capture="evdi")
+            display = create_virtual_display(
+                WIDTH, HEIGHT, fps=FPS, capture="evdi", defer_evdi_grab=True,
+            )
             connector = wait_for_extended_mode(display.evdi, sock)
+            guard = OutputGeneration.connect()
+            generation = guard.serial
+            assert generation is not None
+            if not query_extended_output(connector, display.evdi.edid):
+                raise LayoutChanged("a saída EVDI deixou de estar estendida antes da captura")
+            guard.confirm(generation)
+            display.evdi.enable_grab()
             # Keep the advertised 1080p60 EDID. Only this session may
             # request capture more often to avoid missing composer vblanks.
             display.evdi.fps = evdi_poll_fps
@@ -205,7 +220,8 @@ def encode(sock, source: str, frames: int, realtime: bool, evdi_poll_fps: int = 
         start = report = time.monotonic()
         if display is not None:
             feeder = threading.Thread(
-                target=feed_evdi, args=(Gst, pipeline.get_by_name("capture"), display.evdi, stop, counts, captured),
+                target=feed_evdi,
+                args=(Gst, pipeline.get_by_name("capture"), display.evdi, stop, counts, captured, generation),
                 name="usb-h264-evdi", daemon=True,
             )
             feeder.start()
@@ -221,12 +237,24 @@ def encode(sock, source: str, frames: int, realtime: bool, evdi_poll_fps: int = 
             if "capture_error" in counts:
                 raise RuntimeError("captura EVDI interrompida") from counts["capture_error"]
             require_receiver(sock)
-            if connector is not None:
+            if guard is not None:
                 check_started = time.perf_counter_ns()
-                if not query_extended_output(connector, display.evdi.edid):
+                frame_generation = generation
+                if sample is not None:
+                    try:
+                        capture_ns, frame_generation = captured.get_nowait()
+                    except Empty as exc:
+                        raise RuntimeError("AU sem quadro EVDI correspondente") from exc
+                    capture_times.append((coded_at - capture_ns) / 1_000_000)
+                try:
+                    if not owns_connector(connector, display.evdi.edid):
+                        raise LayoutChanged("identidade do conector EVDI mudou")
+                    guard.confirm(frame_generation)
+                except LayoutChanged:
+                    stop.set()
                     sock.settimeout(0.2)
                     send_end(sock, n + 1)
-                    raise RuntimeError("transmissão suspensa: saída EVDI deixou de estar comprovadamente estendida")
+                    raise
                 layout_times.append((time.perf_counter_ns() - check_started) / 1_000_000)
             if sample is not None:
                 buf = sample.get_buffer()
@@ -240,11 +268,6 @@ def encode(sock, source: str, frames: int, realtime: bool, evdi_poll_fps: int = 
                 last_pts = buf.pts
                 payload = buf.extract_dup(0, buf.get_size())
                 before_send = time.perf_counter_ns()
-                if source == "evdi":
-                    try:
-                        capture_times.append((coded_at - captured.get_nowait()) / 1_000_000)
-                    except Empty as exc:
-                        raise RuntimeError("AU sem quadro EVDI correspondente") from exc
                 sock.sendall(PACKET.pack(len(payload), n + 1, (buf.pts - first_pts) // 1000) + payload)
                 send_times.append((time.perf_counter_ns() - before_send) / 1_000_000)
                 n += 1
@@ -264,6 +287,8 @@ def encode(sock, source: str, frames: int, realtime: bool, evdi_poll_fps: int = 
         pipeline.set_state(Gst.State.NULL)
         if feeder is not None:
             feeder.join(timeout=2)
+        if guard is not None:
+            guard.close()
         if display is not None:
             display.close()
         if send_times:

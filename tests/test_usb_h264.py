@@ -79,10 +79,11 @@ def test_usb_h264_capture_does_not_repeat_previous_evdi_publication():
         return gst.FlowReturn.OK
 
     appsrc = SimpleNamespace(set_property=lambda *_: None, emit=push)
-    h264.feed_evdi(gst, appsrc, monitor, stop, counts, captured)
+    h264.feed_evdi(gst, appsrc, monitor, stop, counts, captured, 17)
     assert counts == {"evdi_skipped": 1, "evdi_submitted": 2}
     assert len(released) == 3
     assert len(pushed) == captured.qsize() == 2
+    assert [captured.get()[1], captured.get()[1]] == [17, 17]
 
 
 def test_usb_h264_authentication_deadline_covers_partial_reads(monkeypatch):

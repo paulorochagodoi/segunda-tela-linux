@@ -4,11 +4,14 @@ O host Linux captura a saída estendida com EVDI e usa GStreamer com
 `vapostproc` e `vah264enc`. O receptor Android seleciona um decodificador
 MediaCodec por hardware e renderiza direto numa Surface. A entrada do
 protótipo é só no Linux. O modo USB-VNC e o Wi-Fi continuam com seus próprios
-caminhos. O protótipo encerra quando perde o modo fixo ou a comprovação de
-que a saída desta sessão está estendida. O host confere o conector DRM e o
-layout antes de transmitir cada quadro. A consulta ao compositor e o envio
-são operações separadas. Não mude o layout durante uma transmissão.
-O caminho de abertura sem índice DRM conhecido fica indisponível neste modo.
+caminhos. O host vincula a saída EVDI ao conector DRM e verifica, no COSMIC,
+se ela está estendida antes de habilitar a captura. Cada quadro fica
+vinculado ao serial de layout validado. Duas sincronizações Wayland após a
+captura aguardam os eventos do compositor, inclusive quando o COSMIC
+anuncia a mudança após o primeiro callback de sincronização. Qualquer mudança de serial invalida a sessão inteira, inclusive se o
+layout já voltou a estender. Ao perder a confirmação, o host descarta as
+filas e exige uma nova sessão. O protótipo depende do gerenciador de saídas
+Wayland do COSMIC e da identificação DRM do EVDI.
 
 Localmente, use Python com PyGObject e GStreamer com os plugins VA, H.264 e
 appsink. Os dois comandos abaixo usam o padrão sintético de bola e um socket
@@ -74,7 +77,9 @@ A frequência real do painel e a capacidade do decoder precisam ser medidas.
    mais de uma atualização. Exija pelo menos 10.800 quadros distintos
    efetivamente apresentados. Registre taxa por segundo, perdas, repetições,
    pausas e desconexões. Se os dados do Android forem insuficientes para
-   distinguir a apresentação, indique que a medida é parcial.
+   distinguir a apresentação, indique que a medida é parcial. A gravação
+   óptica do contador no tablet a 240 fps, sem interpolação, fica como
+   alternativa para um ensaio autorizado separadamente.
 5. Reporte EVDI entregue → AU, verificação do layout, tempo de envio e
    chegada → Surface separadamente. O cruzamento com o SurfaceFlinger usa os
    timestamps da apresentação no Android. Os relógios do Linux e do
@@ -84,3 +89,9 @@ A frequência real do painel e a capacidade do decoder precisam ser medidas.
 
 [GStreamer vah264enc](https://gstreamer.freedesktop.org/documentation/va/vah264enc.html) ·
 [Android MediaCodec.OnFrameRenderedListener](https://developer.android.com/reference/android/media/MediaCodec.OnFrameRenderedListener)
+
+
+O COSMIC agenda a notificação de layout no ciclo do compositor e publica
+um novo serial a todos os clientes do gerenciador de saídas.
+[Aplicação do layout](https://github.com/pop-os/cosmic-comp/blob/0681eaf/src/wayland/handlers/output_configuration.rs#L227-L231) ·
+[Notificação do serial](https://github.com/pop-os/cosmic-comp/blob/0681eaf/src/wayland/protocols/output_configuration/mod.rs#L276-L320)
