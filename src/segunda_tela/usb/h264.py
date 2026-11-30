@@ -15,6 +15,7 @@ import struct
 import threading
 import time
 from collections import deque
+from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from queue import Empty, SimpleQueue
@@ -171,7 +172,7 @@ def send_end(sock, next_seq: int) -> None:
     sock.sendall(PACKET.pack(0, next_seq, 0))
 
 
-def encode(sock, source: str, frames: int, realtime: bool, evdi_poll_fps: int = FPS) -> None:
+def encode(sock, source: str, frames: int, realtime: bool, evdi_poll_fps: int = FPS, audio=None) -> None:
     import gi
 
     gi.require_version("Gst", "1.0")
@@ -188,7 +189,7 @@ def encode(sock, source: str, frames: int, realtime: bool, evdi_poll_fps: int = 
     generation = None
     stop = threading.Event()
     counts = {"evdi_skipped": 0, "evdi_submitted": 0}
-    first_pts = last_pts = None
+    first_pts = last_pts = audio_epoch = None
     n = byte_count = 0
     send_times = deque(maxlen=6000)
     capture_times = deque(maxlen=6000)
@@ -237,6 +238,7 @@ def encode(sock, source: str, frames: int, realtime: bool, evdi_poll_fps: int = 
             if "capture_error" in counts:
                 raise RuntimeError("captura EVDI interrompida") from counts["capture_error"]
             require_receiver(sock)
+            capture_ns = coded_at
             if guard is not None:
                 check_started = time.perf_counter_ns()
                 frame_generation = generation
@@ -268,7 +270,14 @@ def encode(sock, source: str, frames: int, realtime: bool, evdi_poll_fps: int = 
                 last_pts = buf.pts
                 payload = buf.extract_dup(0, buf.get_size())
                 before_send = time.perf_counter_ns()
-                sock.sendall(PACKET.pack(len(payload), n + 1, (buf.pts - first_pts) // 1000) + payload)
+                pts_us = (buf.pts - first_pts) // 1000
+                if audio is not None:
+                    if audio_epoch is None:
+                        audio_epoch = capture_ns
+                        audio.mark_first_video(audio_epoch)
+                    if source == "evdi":
+                        pts_us = (capture_ns - audio_epoch) // 1000
+                sock.sendall(PACKET.pack(len(payload), n + 1, pts_us) + payload)
                 send_times.append((time.perf_counter_ns() - before_send) / 1_000_000)
                 n += 1
                 byte_count += len(payload)
@@ -339,6 +348,29 @@ def drain_local(conn, token: bytes) -> int:
             count, last_pts = seq, pts
 
 
+@contextmanager
+def optional_audio(enabled: bool, token: bytes, source: str, *, local: bool):
+    if not enabled:
+        yield None
+        return
+    from .audio import AudioRelay
+
+    relay = AudioRelay(token, synthetic=source == "synthetic", read_exact=read_exact)
+    # Both pipelines use the GStreamer system clock. Initialise before the
+    # audio thread can accept its connection.
+    import gi
+
+    gi.require_version("Gst", "1.0")
+    from gi.repository import Gst
+
+    Gst.init(None)
+    relay.start(local=local)
+    try:
+        yield relay
+    finally:
+        relay.close()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", choices=("synthetic", "evdi"), default="synthetic")
@@ -346,6 +378,7 @@ def main() -> int:
     parser.add_argument("--evdi-poll-fps", type=int, choices=(60, 90, 120), default=60,
                         help="limite de solicitações EVDI neste protótipo")
     parser.add_argument("--realtime", action="store_true", help="cadenciar fonte sintética a 60 fps")
+    parser.add_argument("--audio", action="store_true", help="AAC estéreo opcional na porta 5902")
     parser.add_argument("--listen", action="store_true", help="ouvir só em 127.0.0.1 para adb reverse manual")
     args = parser.parse_args()
     frames = args.frames if args.frames is not None else (600 if args.source == "synthetic" else 0)
@@ -353,6 +386,8 @@ def main() -> int:
         parser.error("use --frames positivo no modo sintético e ≥0 com EVDI")
     if args.source == "evdi" and not args.listen:
         parser.error("EVDI cria uma saída real e exige --listen explícito")
+    if args.audio and args.source == "synthetic" and not args.realtime:
+        parser.error("o ensaio de áudio sintético exige --realtime")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     token = secrets.token_hex(16).encode("ascii")
     signal.signal(signal.SIGTERM, signal.default_int_handler)
@@ -369,7 +404,8 @@ def main() -> int:
                         except (OSError, EOFError, ValueError):
                             log.warning("Conexão USB recusada na autenticação")
                             continue
-                        encode(conn, args.source, frames, args.realtime, args.evdi_poll_fps)
+                        with optional_audio(args.audio, token, args.source, local=False) as relay:
+                            encode(conn, args.source, frames, args.realtime, args.evdi_poll_fps, relay)
                         break
         else:
             host, receiver = socket.socketpair()
@@ -377,7 +413,8 @@ def main() -> int:
                 counted = pool.submit(drain_local, receiver, token)
                 with host:
                     authenticate(host, token)
-                    encode(host, args.source, frames, args.realtime)
+                    with optional_audio(args.audio, token, args.source, local=True) as relay:
+                        encode(host, args.source, frames, args.realtime, audio=relay)
                 log.info("socket local recebeu %d AUs", counted.result())
         return 0
     except KeyboardInterrupt:

@@ -57,17 +57,26 @@ final class UsbReceiver implements Runnable {
     private final ArrayBlockingQueue<Packet> packets = new ArrayBlockingQueue<>(4);
     private final AtomicBoolean closed = new AtomicBoolean();
     private final Metrics metrics = new Metrics();
+    private final UsbMediaClock mediaClock;
+    private final UsbAudio audio;
     private volatile Socket connection;
     private volatile String readerFailure;
 
     UsbReceiver(Surface surface, String token, Status listener) {
+        this(surface, token, false, listener);
+    }
+
+    UsbReceiver(Surface surface, String token, boolean withAudio, Status listener) {
         this.surface = surface;
         this.token = token.getBytes(StandardCharsets.US_ASCII);
         this.listener = listener;
+        this.mediaClock = withAudio ? new UsbMediaClock() : null;
+        this.audio = withAudio ? new UsbAudio(token, mediaClock) : null;
     }
 
     void close() {
         closed.set(true);
+        if (audio != null) audio.close();
         closeSocket();
     }
 
@@ -167,6 +176,10 @@ final class UsbReceiver implements Runnable {
             next = packets.poll(100, TimeUnit.MILLISECONDS);
         }
         if (next == null || next == END) return;
+        if (audio != null) {
+            mediaClock.start(next.pts, next.arrivalNs);
+            new Thread(audio, "usb-aac-play").start();
+        }
         MediaFormat format = MediaFormat.createVideoFormat(MIME, WIDTH, HEIGHT);
         format.setInteger(MediaFormat.KEY_FRAME_RATE, FPS);
         format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh);
@@ -236,7 +249,9 @@ final class UsbReceiver implements Runnable {
                 boolean eos = (info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
                 if (info.size > 0) {
                     metrics.output();
-                    codec.releaseOutputBuffer(output, System.nanoTime());
+                    long now = System.nanoTime();
+                    long requested = mediaClock == null ? now : mediaClock.presentationTime(info.presentationTimeUs);
+                    codec.releaseOutputBuffer(output, Math.max(now, requested));
                 } else {
                     codec.releaseOutputBuffer(output, false);
                 }

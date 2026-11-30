@@ -13,6 +13,7 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -25,6 +26,7 @@ public final class ViewerActivity extends Activity implements SurfaceHolder.Call
     private EditText token;
     private Button connect;
     private Button disconnect;
+    private CheckBox enableAudio;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -49,6 +51,11 @@ public final class ViewerActivity extends Activity implements SurfaceHolder.Call
         controls.addView(connect);
         controls.addView(disconnect);
         screen.addView(controls);
+        enableAudio = new CheckBox(this);
+        enableAudio.setText(R.string.usb_audio);
+        enableAudio.setChecked(false);
+        enableAudio.setSaveEnabled(false);
+        screen.addView(enableAudio);
         status = new TextView(this);
         status.setLines(2);
         status.setEllipsize(TextUtils.TruncateAt.END);
@@ -86,12 +93,14 @@ public final class ViewerActivity extends Activity implements SurfaceHolder.Call
         token.clearFocus();
         WindowInsetsController insets = getWindow().getInsetsController();
         if (insets != null) insets.hide(WindowInsets.Type.ime());
-        receiver = new UsbReceiver(surface, value, (source, message, ended) ->
+        enableAudio.setEnabled(false);
+        receiver = new UsbReceiver(surface, value, enableAudio.isChecked(), (source, message, ended) ->
                 runOnUiThread(() -> {
                     if (receiver != source) return;
                     status.setText(message);
                     if (ended) {
                         receiver = null;
+                        enableAudio.setEnabled(true);
                         connect.setEnabled(surface != null);
                         disconnect.setEnabled(false);
                     }

@@ -6,4 +6,5 @@
     <string name="awaiting_usb">Aguardando o cabo e o token</string>
     <string name="invalid_token">Informe o token exibido no Linux</string>
     <string name="connecting">Conectando…</string>
+    <string name="usb_audio">Receber áudio estéreo (experimental)</string>
 </resources>
