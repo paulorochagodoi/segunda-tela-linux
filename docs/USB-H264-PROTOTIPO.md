@@ -44,6 +44,17 @@ O receptor requer Android 11 ou superior. Ele pede ao sistema uma camada de
 60 Hz e testa o suporte anunciado pelo decoder a 1080p60 High 4.2.
 A frequência real do painel e a capacidade do decoder precisam ser medidas.
 
+## Visualização no tablet
+
+Após receber vídeo, o receptor entra em tela cheia, oculta o formulário,
+as estatísticas e as barras do sistema. Toque no vídeo ou use Voltar para
+mostrar os controles. O botão **Tela cheia** permite retornar à visualização.
+Um gesto na borda revela temporariamente as barras do Android.
+
+A imagem preserva a proporção 16:9 de 1920×1080. Um painel de 2880×1800
+tem proporção 16:10 e usa uma imagem de até 2880×1620, com faixas pretas
+inevitáveis. O receptor também usa fundo preto ao mostrar os controles.
+
 ## Validação no Galaxy Tab S10 FE
 
 1. Com autorização para instalar e testar, desbloqueie o tablet, coloque-o

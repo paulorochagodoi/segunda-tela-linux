@@ -2,6 +2,8 @@ package br.segundatela.usb;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.os.Build;
+import android.graphics.Color;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.util.Log;
@@ -12,6 +14,8 @@ import android.view.SurfaceView;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.view.View;
+import android.window.OnBackInvokedDispatcher;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -27,11 +31,16 @@ public final class ViewerActivity extends Activity implements SurfaceHolder.Call
     private Button connect;
     private Button disconnect;
     private CheckBox enableAudio;
+    private Button fullscreen;
+    private LinearLayout screen;
+    private boolean immersive;
+    private boolean enteredForSession;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        LinearLayout screen = new LinearLayout(this);
+        screen = new LinearLayout(this);
+        screen.setBackgroundColor(Color.BLACK);
         screen.setOrientation(LinearLayout.VERTICAL);
         LinearLayout controls = new LinearLayout(this);
         token = new EditText(this);
@@ -50,6 +59,11 @@ public final class ViewerActivity extends Activity implements SurfaceHolder.Call
         controls.addView(token, new LinearLayout.LayoutParams(0, -2, 1));
         controls.addView(connect);
         controls.addView(disconnect);
+        fullscreen = new Button(this);
+        fullscreen.setText(R.string.fullscreen);
+        fullscreen.setEnabled(false);
+        fullscreen.setOnClickListener(view -> setViewingMode(true));
+        controls.addView(fullscreen);
         screen.addView(controls);
         enableAudio = new CheckBox(this);
         enableAudio.setText(R.string.usb_audio);
@@ -57,6 +71,7 @@ public final class ViewerActivity extends Activity implements SurfaceHolder.Call
         enableAudio.setSaveEnabled(false);
         screen.addView(enableAudio);
         status = new TextView(this);
+        status.setTextColor(Color.WHITE);
         status.setLines(2);
         status.setEllipsize(TextUtils.TruncateAt.END);
         status.setText(R.string.awaiting_usb);
@@ -73,11 +88,20 @@ public final class ViewerActivity extends Activity implements SurfaceHolder.Call
                 setMeasuredDimension(width, height);
             }
         };
+        frame.setBackgroundColor(Color.BLACK);
         SurfaceView player = new SurfaceView(this);
+        player.setContentDescription(getString(R.string.video_controls));
+        player.setOnClickListener(view -> {
+            if (receiver != null) setViewingMode(!immersive);
+        });
         player.getHolder().addCallback(this);
         frame.addView(player, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         screen.addView(frame, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(screen);
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::backToControls);
+        }
     }
 
     private void startReceiver() {
@@ -89,6 +113,7 @@ public final class ViewerActivity extends Activity implements SurfaceHolder.Call
         }
         connect.setEnabled(false);
         disconnect.setEnabled(true);
+        enteredForSession = false;
         token.setText("");
         token.clearFocus();
         WindowInsetsController insets = getWindow().getInsetsController();
@@ -98,9 +123,16 @@ public final class ViewerActivity extends Activity implements SurfaceHolder.Call
                 runOnUiThread(() -> {
                     if (receiver != source) return;
                     status.setText(message);
+                    if (!ended && !enteredForSession) {
+                        enteredForSession = true;
+                        fullscreen.setEnabled(true);
+                        setViewingMode(true);
+                    }
                     if (ended) {
                         receiver = null;
                         enableAudio.setEnabled(true);
+                        fullscreen.setEnabled(false);
+                        setViewingMode(false);
                         connect.setEnabled(surface != null);
                         disconnect.setEnabled(false);
                     }
@@ -108,6 +140,35 @@ public final class ViewerActivity extends Activity implements SurfaceHolder.Call
         status.setText(R.string.connecting);
         Log.i(UsbReceiver.TAG, "display.mode=" + getDisplay().getMode());
         new Thread(receiver, "usb-h264-receiver").start();
+    }
+
+    private void setViewingMode(boolean enabled) {
+        immersive = enabled;
+        for (int index = 0; index < screen.getChildCount() - 1; index++) {
+            screen.getChildAt(index).setVisibility(enabled ? View.GONE : View.VISIBLE);
+        }
+        getWindow().setDecorFitsSystemWindows(!enabled);
+        WindowInsetsController controller = getWindow().getInsetsController();
+        if (controller != null) {
+            controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            if (enabled) {
+                controller.hide(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
+            } else {
+                controller.show(WindowInsets.Type.systemBars());
+            }
+        }
+    }
+
+    private void backToControls() {
+        if (immersive) {
+            setViewingMode(false);
+        } else {
+            finish();
+        }
+    }
+
+    @Override public void onBackPressed() {
+        backToControls();
     }
 
     private void stopReceiver() {

@@ -7,4 +7,6 @@
     <string name="invalid_token">Informe o token exibido no Linux</string>
     <string name="connecting">Conectando…</string>
     <string name="usb_audio">Receber áudio estéreo (experimental)</string>
+    <string name="fullscreen">Tela cheia</string>
+    <string name="video_controls">Vídeo. Toque para mostrar ou ocultar os controles.</string>
 </resources>
