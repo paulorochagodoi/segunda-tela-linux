@@ -141,6 +141,7 @@ def create_virtual_display(
     portal_restore: bool = True,
     *,
     defer_evdi_grab: bool = False,
+    modes: list[tuple[int, int, int]] | None = None,
 ) -> VirtualDisplay:
     wayland, x11 = _wayland(), _x11()
     backend = resolve_capture(mode, capture, wayland, x11)
@@ -154,7 +155,7 @@ def create_virtual_display(
         from .edid import build_edid
         from .evdi import EvdiError, EvdiMonitor
 
-        modes = evdi_modes(width, height, fps)
+        modes = list(modes) if modes is not None else evdi_modes(width, height, fps)
         try:
             mon = EvdiMonitor(build_edid(modes), area_limit=max(w * h for w, h, _ in modes),
                               grab=(backend == "evdi" and not defer_evdi_grab), fps=fps)

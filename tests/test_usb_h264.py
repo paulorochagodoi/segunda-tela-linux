@@ -59,6 +59,13 @@ def test_usb_h264_reader_checks_profile_level_and_packet_sequence(level, end_seq
                 h264.drain_local(peer, token)
 
 
+def test_usb_h264_mode_matches_accepts_truncated_59hz():
+    assert h264.mode_matches((1920, 1200, 60))
+    assert h264.mode_matches((1920, 1200, 59))
+    assert not h264.mode_matches((1920, 1080, 60))
+    assert not h264.mode_matches(None)
+
+
 def test_usb_h264_capture_does_not_repeat_previous_evdi_publication():
     events = iter((1, 1, 3))
     frame = memoryview(bytes(h264.WIDTH * h264.HEIGHT * 4))
@@ -74,7 +81,7 @@ def test_usb_h264_capture_does_not_repeat_previous_evdi_publication():
         SECOND=1_000_000_000,
     )
     monitor = SimpleNamespace(
-        mode=(h264.WIDTH, h264.HEIGHT, h264.FPS),
+        mode=(h264.WIDTH, h264.HEIGHT, 59),
         wait_frame_damage=lambda _seq, _timeout: (next(events), frame, []),
         release_frame=lambda: released.append(True),
     )

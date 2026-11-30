@@ -12,6 +12,7 @@ import signal
 import socket
 import statistics
 import struct
+import subprocess
 import threading
 import time
 from collections import deque
@@ -24,6 +25,14 @@ from .wayland_guard import LayoutChanged, OutputGeneration
 
 WIDTH, HEIGHT, FPS = 1920, 1200, 60  # 16:10 — mesmo aspecto do eDP e do Tab S10 FE
 PORT = 5901
+
+
+def mode_matches(mode: tuple[int, int, int] | None) -> bool:
+    """COSMIC often reports 59/59.95 Hz for a 60 Hz EVDI mode (int truncates)."""
+    if mode is None:
+        return False
+    width, height, refresh = mode
+    return width == WIDTH and height == HEIGHT and abs(refresh - FPS) <= 1
 TOKEN_DIGITS = 8  # ASCII decimal digits, leading zeros kept
 TOKEN_BYTES = TOKEN_DIGITS
 AUTH_TIMEOUT = 5
@@ -97,7 +106,7 @@ def feed_evdi(
         while not stop.is_set():
             new_seq, frame, _damage = monitor.wait_frame_damage(seq, 0.2)
             try:
-                if monitor.mode != (WIDTH, HEIGHT, FPS):
+                if not mode_matches(monitor.mode):
                     raise RuntimeError("EVDI precisa permanecer em 1920×1200 a 60 Hz")
                 if new_seq <= seq or frame is None:
                     continue
@@ -156,22 +165,51 @@ def query_extended_output(connector: Path, edid: bytes) -> bool:
     return layout.tool == "cosmic-randr" and extended_output(connector, edid, layout)
 
 
+def force_evdi_desktop_mode(connector_name: str) -> None:
+    """Ask COSMIC for 1920×1200 extended to the right of eDP."""
+    from ..display.randr import query_layout
+
+    layout = query_layout(timeout=0.2)
+    panel = next((out for out in layout.outputs if out.name.startswith("eDP")), None)
+    origin_x = panel.width if panel is not None and panel.width else WIDTH
+    if panel is not None:
+        subprocess.run(
+            ["cosmic-randr", "position", panel.name, "0", "0"],
+            check=False, capture_output=True, timeout=3,
+        )
+    subprocess.run(
+        ["cosmic-randr", "mode", connector_name, str(WIDTH), str(HEIGHT), "--refresh", str(FPS)],
+        check=False, capture_output=True, timeout=3,
+    )
+    subprocess.run(
+        ["cosmic-randr", "position", connector_name, str(origin_x), "0"],
+        check=False, capture_output=True, timeout=3,
+    )
+
+
 def wait_for_extended_mode(monitor, sock, drm: Path = Path("/sys/class/drm")) -> Path:
     if monitor.card is None:
         raise RuntimeError("o dispositivo EVDI aberto não pôde ser identificado pelo índice DRM")
-    deadline = time.monotonic() + 15
+    deadline = time.monotonic() + 20
+    last_nudge = 0.0
     while True:
         require_receiver(sock)
         matches = [
             path for path in drm.glob(f"card{monitor.card}-*")
             if owns_connector(path, monitor.edid)
         ]
-        if len(matches) == 1 and monitor.mode == (WIDTH, HEIGHT, FPS):
-            if query_extended_output(matches[0], monitor.edid):
+        if len(matches) == 1:
+            name = matches[0].name.split("-", 1)[1]
+            ready = mode_matches(monitor.mode) and query_extended_output(matches[0], monitor.edid)
+            if ready:
                 return matches[0]
+            now = time.monotonic()
+            if now - last_nudge >= 1.0:
+                force_evdi_desktop_mode(name)
+                last_nudge = now
         if time.monotonic() >= deadline:
             raise RuntimeError("ative a saída EVDI desta sessão como estendida em 1920×1200 a 60 Hz")
-        log.info("Aguardando a saída EVDI estendida desta sessão")
+        log.info("Aguardando a saída EVDI estendida desta sessão (modo=%s)", monitor.mode)
         time.sleep(0.25)
 
 
@@ -208,8 +246,10 @@ def encode(sock, source: str, frames: int, realtime: bool, evdi_poll_fps: int = 
         if source == "evdi":
             from ..display.virtual import create_virtual_display
 
+            # Advertise only 16:10 modes so COSMIC cannot reselect a saved 1080p.
             display = create_virtual_display(
                 WIDTH, HEIGHT, fps=FPS, capture="evdi", defer_evdi_grab=True,
+                modes=[(WIDTH, HEIGHT, FPS), (2560, 1600, 60)],
             )
             connector = wait_for_extended_mode(display.evdi, sock)
             guard = OutputGeneration.connect()
