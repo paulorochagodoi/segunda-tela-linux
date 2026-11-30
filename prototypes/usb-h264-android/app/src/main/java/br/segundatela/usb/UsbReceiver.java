@@ -25,7 +25,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class UsbReceiver implements Runnable {
     static final String TAG = "SegundaTelaUsb";
     private static final int WIDTH = 1920;
-    private static final int HEIGHT = 1080;
+    private static final int HEIGHT = 1200;
     private static final int FPS = 60;
     private static final int PORT = 5901;
     private static final int MAX_AU = 2 * 1024 * 1024;
@@ -183,7 +183,7 @@ final class UsbReceiver implements Runnable {
         MediaFormat format = MediaFormat.createVideoFormat(MIME, WIDTH, HEIGHT);
         format.setInteger(MediaFormat.KEY_FRAME_RATE, FPS);
         format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh);
-        format.setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel42);
+        format.setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel5);
         format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, MAX_AU);
         format.setByteBuffer("csd-0", ByteBuffer.wrap(parameterSet(next.data, 7)));
         format.setByteBuffer("csd-1", ByteBuffer.wrap(parameterSet(next.data, 8)));
@@ -193,7 +193,7 @@ final class UsbReceiver implements Runnable {
             format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1);
         }
         Log.i(TAG, "decoder=" + decoder.getName() + " formato=" + WIDTH + "x" + HEIGHT + "p" + FPS
-                + " High 4.2, baixa_latência=" + format.containsKey(MediaFormat.KEY_LOW_LATENCY));
+                + " High 5.0, baixa_latência=" + format.containsKey(MediaFormat.KEY_LOW_LATENCY));
         HandlerThread callbackThread = new HandlerThread("usb-h264-present");
         callbackThread.start();
         try {
@@ -283,7 +283,7 @@ final class UsbReceiver implements Runnable {
                 }
             }
         }
-        throw new IOException("sem decoder AVC por hardware anunciado para High 4.2 em 1080p60");
+        throw new IOException("sem decoder AVC por hardware anunciado para High 5.0 em 1920x1200p60");
     }
 
     private static byte[] parameterSet(byte[] au, int type) throws IOException {

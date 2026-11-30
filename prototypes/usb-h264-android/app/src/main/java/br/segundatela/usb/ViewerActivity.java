@@ -78,12 +78,26 @@ public final class ViewerActivity extends Activity implements SurfaceHolder.Call
         status.setEllipsize(TextUtils.TruncateAt.END);
         status.setText(R.string.awaiting_usb);
         screen.addView(status);
+        // Host frame is 1920×1200 (16:10). Fill the panel when the aspect matches
+        // (Tab S10 FE landscape 2880×1800); otherwise fit without cropping.
         FrameLayout frame = new FrameLayout(this) {
             @Override protected void onMeasure(int widthSpec, int heightSpec) {
                 int width = MeasureSpec.getSize(widthSpec);
                 int height = MeasureSpec.getSize(heightSpec);
-                int videoWidth = Math.min(width, height * 16 / 9);
-                int videoHeight = videoWidth * 9 / 16;
+                int videoWidth;
+                int videoHeight;
+                long parent = (long) width * 10L;
+                long sixteenTen = (long) height * 16L;
+                if (Math.abs(parent - sixteenTen) <= width) {
+                    videoWidth = width;
+                    videoHeight = height;
+                } else if (parent > sixteenTen) {
+                    videoHeight = height;
+                    videoWidth = height * 16 / 10;
+                } else {
+                    videoWidth = width;
+                    videoHeight = width * 10 / 16;
+                }
                 getChildAt(0).measure(
                         MeasureSpec.makeMeasureSpec(videoWidth, MeasureSpec.EXACTLY),
                         MeasureSpec.makeMeasureSpec(videoHeight, MeasureSpec.EXACTLY));
@@ -97,7 +111,10 @@ public final class ViewerActivity extends Activity implements SurfaceHolder.Call
             if (receiver != null) setViewingMode(!immersive);
         });
         player.getHolder().addCallback(this);
-        frame.addView(player, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        frame.addView(player, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER));
         screen.addView(frame, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(screen);
         if (Build.VERSION.SDK_INT >= 33) {

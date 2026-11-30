@@ -39,9 +39,9 @@ def test_usb_h264_rejects_truncated_frame():
 
 
 @pytest.mark.parametrize(("level", "end_sequence", "error"), [
-    (42, 2, None),
-    (42, 3, "sequência"),
-    (40, 2, "High 4.2"),
+    (50, 2, None),
+    (50, 3, "sequência"),
+    (42, 2, "High 5.0"),
 ])
 def test_usb_h264_reader_checks_profile_level_and_packet_sequence(level, end_sequence, error):
     start = b"\0\0\0\1"
@@ -119,9 +119,9 @@ def test_usb_h264_layout_rejects_mirror_unknown_geometry_and_other_edid(tmp_path
     connector = tmp_path / "card7-DVI-I-2"
     connector.mkdir()
     (connector / "edid").write_bytes(b"edid desta sessao")
-    panel = Output("eDP-1", x=0, y=0, width=1920, height=1080)
-    target = Output("DVI-I-2", x=1920, y=0, width=1920, height=1080)
-    other_evdi = Output("DVI-I-1", x=3840, y=0, width=1920, height=1080)
+    panel = Output("eDP-1", x=0, y=0, width=1920, height=1200)
+    target = Output("DVI-I-2", x=1920, y=0, width=1920, height=1200)
+    other_evdi = Output("DVI-I-1", x=3840, y=0, width=1920, height=1200)
     layout = Layout("cosmic-randr", [panel, target, other_evdi])
 
     assert h264.extended_output(connector, b"edid desta sessao", layout)
@@ -145,7 +145,7 @@ def test_usb_h264_wait_binds_the_open_card_with_exact_edid(tmp_path, monkeypatch
         (path / "edid").write_bytes(data)
     checked = []
     monkeypatch.setattr(h264, "query_extended_output", lambda path, _edid: checked.append(path) or True)
-    monitor = SimpleNamespace(card=7, edid=edid, mode=(1920, 1080, 60))
+    monitor = SimpleNamespace(card=7, edid=edid, mode=(1920, 1200, 60))
     host, peer = socket.socketpair()
     with host, peer:
         assert h264.wait_for_extended_mode(monitor, host, tmp_path) == tmp_path / "card7-DVI-I-3"

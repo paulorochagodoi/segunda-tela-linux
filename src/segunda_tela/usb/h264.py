@@ -22,7 +22,7 @@ from queue import Empty, SimpleQueue
 
 from .wayland_guard import LayoutChanged, OutputGeneration
 
-WIDTH, HEIGHT, FPS = 1920, 1080, 60
+WIDTH, HEIGHT, FPS = 1920, 1200, 60  # 16:10 — mesmo aspecto do eDP e do Tab S10 FE
 PORT = 5901
 TOKEN_DIGITS = 8  # ASCII decimal digits, leading zeros kept
 TOKEN_BYTES = TOKEN_DIGITS
@@ -78,9 +78,9 @@ def pipeline_description(source: str, frames: int, realtime: bool) -> str:
         f"{capture} ! video/x-raw,format=RGBx,width={WIDTH},height={HEIGHT},framerate={FPS}/1 ! "
         "vapostproc ! video/x-raw,format=NV12 ! "
         "vah264enc qos=false rate-control=cbr target-usage=7 key-int-max=60 "
-        "b-frames=0 ref-frames=1 bitrate=12000 ! "
+        "b-frames=0 ref-frames=1 bitrate=14000 ! "
         "h264parse config-interval=-1 ! "
-        "video/x-h264,stream-format=byte-stream,alignment=au,profile=high,level=(string)4.2 ! "
+        "video/x-h264,stream-format=byte-stream,alignment=au,profile=high,level=(string)5 ! "
         "appsink name=encoded sync=false max-buffers=2 drop=false"
     )
 
@@ -98,7 +98,7 @@ def feed_evdi(
             new_seq, frame, _damage = monitor.wait_frame_damage(seq, 0.2)
             try:
                 if monitor.mode != (WIDTH, HEIGHT, FPS):
-                    raise RuntimeError("EVDI precisa permanecer em 1920×1080 a 60 Hz")
+                    raise RuntimeError("EVDI precisa permanecer em 1920×1200 a 60 Hz")
                 if new_seq <= seq or frame is None:
                     continue
                 if len(frame) != WIDTH * HEIGHT * 4:
@@ -170,7 +170,7 @@ def wait_for_extended_mode(monitor, sock, drm: Path = Path("/sys/class/drm")) ->
             if query_extended_output(matches[0], monitor.edid):
                 return matches[0]
         if time.monotonic() >= deadline:
-            raise RuntimeError("ative a saída EVDI desta sessão como estendida em 1920×1080 a 60 Hz")
+            raise RuntimeError("ative a saída EVDI desta sessão como estendida em 1920×1200 a 60 Hz")
         log.info("Aguardando a saída EVDI estendida desta sessão")
         time.sleep(0.25)
 
@@ -219,7 +219,7 @@ def encode(sock, source: str, frames: int, realtime: bool, evdi_poll_fps: int = 
                 raise LayoutChanged("a saída EVDI deixou de estar estendida antes da captura")
             guard.confirm(generation)
             display.evdi.enable_grab()
-            # Keep the advertised 1080p60 EDID. Only this session may
+            # Keep the advertised 1920×1200@60 EDID (16:10). Only this session may
             # request capture more often to avoid missing composer vblanks.
             display.evdi.fps = evdi_poll_fps
             log.info("EVDI modo=%s máximo de pedidos=%d/s", display.evdi.mode, evdi_poll_fps)
@@ -347,11 +347,12 @@ def drain_local(conn, token: bytes) -> int:
             if count == 0:
                 nals = re.split(rb"\x00\x00\x00?\x01", data)
                 sps = next((nal for nal in nals if nal and nal[0] & 31 == 7), b"")
-                if len(sps) < 4 or (sps[1], sps[3]) != (100, 42):
-                    raise ValueError("SPS precisa declarar H.264 High 4.2")
+                # 1920×1200@60 needs level 5.0 (level_idc 50); 4.2 is too small.
+                if len(sps) < 4 or (sps[1], sps[3]) != (100, 50):
+                    raise ValueError("SPS precisa declarar H.264 High 5.0")
                 if not any(nal and nal[0] & 31 == 8 for nal in nals):
                     raise ValueError("PPS ausente no primeiro quadro")
-                log.info("socket local verificou SPS High 4.2 e PPS")
+                log.info("socket local verificou SPS High 5.0 e PPS")
             count, last_pts = seq, pts
 
 
