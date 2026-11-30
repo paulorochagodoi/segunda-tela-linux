@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.os.Bundle;
 import android.os.Build;
 import android.graphics.Color;
+import android.text.InputFilter;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.util.Log;
@@ -46,7 +47,8 @@ public final class ViewerActivity extends Activity implements SurfaceHolder.Call
         token = new EditText(this);
         token.setHint(R.string.session_token);
         token.setSingleLine();
-        token.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        token.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        token.setFilters(new InputFilter[]{new InputFilter.LengthFilter(8)});
         token.setSaveEnabled(false);
         connect = new Button(this);
         connect.setText(R.string.connect);
@@ -107,7 +109,7 @@ public final class ViewerActivity extends Activity implements SurfaceHolder.Call
     private void startReceiver() {
         String value = token.getText().toString().trim();
         if (receiver != null || surface == null) return;
-        if (!value.matches("[0-9a-f]{32}")) {
+        if (!value.matches("[0-9]{8}")) {
             status.setText(R.string.invalid_token);
             return;
         }

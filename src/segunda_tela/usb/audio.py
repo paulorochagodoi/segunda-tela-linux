@@ -16,6 +16,7 @@ RATE = 48000
 CHANNELS = 2
 BITRATE = 128000
 MAX_AU = 8192
+MAX_AUTH_FAILURES = 8  # cumulative refused attempts per audio listen session
 HELLO = struct.Struct(">4sIB")
 PACKET = struct.Struct(">IQQ")
 log = logging.getLogger(__name__)
@@ -85,6 +86,7 @@ class AudioRelay:
 
     def _listen(self) -> None:
         try:
+            failures = 0
             with socket.create_server(("127.0.0.1", PORT)) as listener:
                 while not self.stop.is_set():
                     if not select.select([listener], [], [], 0.1)[0]:
@@ -94,8 +96,14 @@ class AudioRelay:
                         conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                         try:
                             self._authenticate(conn)
-                        except (OSError, EOFError, ValueError):
-                            log.warning("conexão AAC recusada na autenticação")
+                        except (OSError, EOFError, TimeoutError, ValueError):
+                            failures += 1
+                            log.warning(
+                                "conexão AAC recusada na autenticação (%d/%d)",
+                                failures, MAX_AUTH_FAILURES,
+                            )
+                            if failures >= MAX_AUTH_FAILURES:
+                                raise RuntimeError("pareamento AAC encerrado após falhas de autenticação")
                             continue
                         self._push(conn)
                         return

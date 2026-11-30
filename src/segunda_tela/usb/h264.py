@@ -24,12 +24,19 @@ from .wayland_guard import LayoutChanged, OutputGeneration
 
 WIDTH, HEIGHT, FPS = 1920, 1080, 60
 PORT = 5901
-TOKEN_BYTES = 32  # ASCII hex length
+TOKEN_DIGITS = 8  # ASCII decimal digits, leading zeros kept
+TOKEN_BYTES = TOKEN_DIGITS
 AUTH_TIMEOUT = 5
+MAX_AUTH_FAILURES = 8  # cumulative refused attempts per listen session
 HELLO = struct.Struct(">4sHHH")
 PACKET = struct.Struct(">IQQ")  # AU bytes, sequence (one-based), relative PTS in us
 MAX_AU = 2 * 1024 * 1024
 log = logging.getLogger(__name__)
+
+
+def session_token() -> bytes:
+    """One random 8-digit ASCII code for this USB listen session."""
+    return f"{secrets.randbelow(10 ** TOKEN_DIGITS):0{TOKEN_DIGITS}d}".encode("ascii")
 
 
 def read_exact(sock, size: int, *, deadline: float | None = None) -> bytes:
@@ -389,20 +396,27 @@ def main() -> int:
     if args.audio and args.source == "synthetic" and not args.realtime:
         parser.error("o ensaio de áudio sintético exige --realtime")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    token = secrets.token_hex(16).encode("ascii")
+    token = session_token()
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     try:
         if args.listen:
             with socket.create_server(("127.0.0.1", PORT)) as server:
-                print(f"Porta USB {PORT}. Token desta sessão: {token.decode('ascii')}", flush=True)
+                print(f"Porta USB {PORT}. Código desta sessão: {token.decode('ascii')}", flush=True)
+                failures = 0
                 while True:
                     conn, _ = server.accept()
                     with conn:
                         conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                         try:
                             authenticate(conn, token)
-                        except (OSError, EOFError, ValueError):
-                            log.warning("Conexão USB recusada na autenticação")
+                        except (OSError, EOFError, TimeoutError, ValueError):
+                            failures += 1
+                            log.warning(
+                                "Conexão USB recusada na autenticação (%d/%d)",
+                                failures, MAX_AUTH_FAILURES,
+                            )
+                            if failures >= MAX_AUTH_FAILURES:
+                                raise RuntimeError("pareamento USB encerrado após falhas de autenticação")
                             continue
                         with optional_audio(args.audio, token, args.source, local=False) as relay:
                             encode(conn, args.source, frames, args.realtime, args.evdi_poll_fps, relay)

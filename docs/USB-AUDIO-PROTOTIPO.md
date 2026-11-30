@@ -2,7 +2,9 @@
 
 O áudio é opcional no host e no receptor Android. O host oferece AAC-LC,
 estéreo, 48 kHz, 128 kbit/s em uma conexão TCP própria na porta 5902.
-O vídeo mantém a porta 5901. Cada conexão usa o token temporário da sessão.
+O vídeo mantém a porta 5901. Cada conexão usa o código temporário de 8
+dígitos da sessão. O canal de áudio também encerra o aceite após 8
+tentativas inválidas.
 O receptor só tenta conectar o áudio quando a opção de áudio está marcada.
 O host só inicia captura de som depois dessa conexão autenticada.
 

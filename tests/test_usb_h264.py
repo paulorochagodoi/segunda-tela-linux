@@ -8,19 +8,27 @@ import pytest
 from segunda_tela.usb import h264
 
 
+def test_usb_h264_session_token_is_eight_ascii_digits_with_leading_zeros(monkeypatch):
+    monkeypatch.setattr(h264.secrets, "randbelow", lambda _n: 42)
+    token = h264.session_token()
+    assert token == b"00000042"
+    assert len(token) == h264.TOKEN_BYTES == 8
+    assert token.decode("ascii").isdigit()
+
+
 def test_usb_h264_rejects_invalid_token_without_revealing_stream():
     host, peer = socket.socketpair()
     with host, peer:
-        peer.sendall(b"e" * h264.TOKEN_BYTES)
+        peer.sendall(b"11111111")
         with pytest.raises(ValueError, match="token USB"):
-            h264.authenticate(host, b"f" * h264.TOKEN_BYTES)
+            h264.authenticate(host, b"22222222")
         host.shutdown(socket.SHUT_WR)
         assert peer.recv(1) == b""
 
 
 def test_usb_h264_rejects_truncated_frame():
     host, peer = socket.socketpair()
-    token = b"f" * h264.TOKEN_BYTES
+    token = b"33333333"
     with host, peer:
         host.sendall(h264.HELLO.pack(b"STH1", h264.WIDTH, h264.HEIGHT, h264.FPS))
         host.sendall(h264.PACKET.pack(20, 1, 0) + b"short")
@@ -38,7 +46,7 @@ def test_usb_h264_rejects_truncated_frame():
 def test_usb_h264_reader_checks_profile_level_and_packet_sequence(level, end_sequence, error):
     start = b"\0\0\0\1"
     frame = start + bytes((0x67, 100, 0, level)) + start + b"\x68\x00"
-    token = b"a" * h264.TOKEN_BYTES
+    token = b"44444444"
     host, peer = socket.socketpair()
     with host, peer:
         host.sendall(h264.HELLO.pack(b"STH1", h264.WIDTH, h264.HEIGHT, h264.FPS))
@@ -90,9 +98,9 @@ def test_usb_h264_authentication_deadline_covers_partial_reads(monkeypatch):
     clock = iter((10.0, 10.0, 14.9, 15.1))
     monkeypatch.setattr(h264.time, "monotonic", lambda: next(clock))
     timeouts = []
-    peer = SimpleNamespace(settimeout=timeouts.append, recv=lambda _size: b"a")
+    peer = SimpleNamespace(settimeout=timeouts.append, recv=lambda _size: b"0")
     with pytest.raises(TimeoutError, match="prazo de autenticação"):
-        h264.authenticate(peer, b"a" * h264.TOKEN_BYTES)
+        h264.authenticate(peer, b"00000000")
     assert timeouts == pytest.approx([5.0, 0.1])
 
 

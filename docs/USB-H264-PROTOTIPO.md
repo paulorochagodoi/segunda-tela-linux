@@ -61,8 +61,10 @@ inevitáveis. O receptor também usa fundo preto ao mostrar os controles.
    na horizontal, instale o APK e confirme a conexão USB. Configure o túnel temporário com
    `adb reverse --no-rebind tcp:5901 tcp:5901` e inicie no Linux
    `PYTHONPATH=src /usr/bin/python3 -m segunda_tela.usb.h264 --source evdi --listen`.
-   Digite o token temporário no app. O servidor escuta só em `127.0.0.1` e o
-   app se conecta só ao loopback do tablet. A porta não é a do VNC.
+   Digite o código temporário de 8 dígitos no app. O servidor escuta só em
+   `127.0.0.1` e o app se conecta só ao loopback do tablet. A porta não é a do
+   VNC. O Linux aceita até 8 tentativas inválidas por sessão antes de encerrar
+   o pareamento; após a conexão legítima, o aceite fecha.
 2. Confirme no compositor que a saída EVDI está **estendida**, em
    1920×1080 a 60 Hz. Mantenha o bVNC fora da sessão e o receptor em primeiro
    plano. Abra `prototypes/usb-h264-android/frame-counter.html` em tela

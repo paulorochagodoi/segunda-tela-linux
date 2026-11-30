@@ -9,7 +9,7 @@ from segunda_tela.usb import audio, h264
 
 def test_audio_disabled_does_not_import_or_start_capture(monkeypatch):
     monkeypatch.setattr(audio.AudioRelay, "start", lambda *_a, **_kw: pytest.fail("audio started"))
-    with h264.optional_audio(False, b"a" * 32, "evdi", local=True) as relay:
+    with h264.optional_audio(False, b"00000000", "evdi", local=True) as relay:
         assert relay is None
 
 
@@ -48,7 +48,7 @@ def test_audio_capture_uses_only_sink_and_blocks_fallback(monkeypatch):
     )
     import sys
     monkeypatch.setitem(sys.modules, "gi.repository", SimpleNamespace(Gst=gst))
-    relay = audio.AudioRelay(b"a" * 32, False, read_exact=h264.read_exact)
+    relay = audio.AudioRelay(b"00000001", False, read_exact=h264.read_exact)
     relay.mark_first_video(10)
     host, peer = socket.socketpair()
     with host, peer, pytest.raises(StopDuringBuild):
@@ -60,28 +60,28 @@ def test_audio_capture_uses_only_sink_and_blocks_fallback(monkeypatch):
 
 
 def test_audio_epoch_is_stable_when_later_video_frames_arrive():
-    relay = audio.AudioRelay(b"a" * 32, True, read_exact=h264.read_exact)
+    relay = audio.AudioRelay(b"00000002", True, read_exact=h264.read_exact)
     relay.mark_first_video(15)
     relay.mark_first_video(99)
     assert relay.epoch_ns == 15
 
 
 def test_audio_authentication_opt_in_and_bad_token():
-    relay = audio.AudioRelay(b"a" * 32, True, read_exact=h264.read_exact)
+    relay = audio.AudioRelay(b"00000042", True, read_exact=h264.read_exact)
     host, peer = socket.socketpair()
     with host, peer:
-        peer.sendall(b"b" * 32)
+        peer.sendall(b"00000043")
         with pytest.raises(ValueError, match="token AAC"):
             relay._authenticate(host)
     host, peer = socket.socketpair()
     with host, peer:
-        peer.sendall(b"a" * 32)
+        peer.sendall(b"00000042")
         relay._authenticate(host)
         assert audio.HELLO.unpack(h264.read_exact(peer, audio.HELLO.size)) == (b"STA1", 48000, 2)
 
 
 def test_audio_receiver_absent_and_disconnect_before_video_do_not_capture():
-    relay = audio.AudioRelay(b"a" * 32, True, read_exact=h264.read_exact)
+    relay = audio.AudioRelay(b"00000003", True, read_exact=h264.read_exact)
     host, peer = socket.socketpair()
     with host, peer:
         peer.close()
@@ -91,12 +91,12 @@ def test_audio_receiver_absent_and_disconnect_before_video_do_not_capture():
 
 def test_audio_local_reader_accepts_irregular_cadence(caplog):
     caplog.set_level("INFO")
-    relay = audio.AudioRelay(b"a" * 32, True, read_exact=h264.read_exact)
+    relay = audio.AudioRelay(b"00000004", True, read_exact=h264.read_exact)
     host, peer = socket.socketpair()
     thread = threading.Thread(target=relay._drain_local, args=(peer,))
     thread.start()
     with host:
-        assert h264.read_exact(host, 32) == b"a" * 32
+        assert h264.read_exact(host, 8) == b"00000004"
         host.sendall(audio.HELLO.pack(b"STA1", 48000, 2))
         for seq, pts in enumerate((100, 21433, 85432), 1):
             host.sendall(audio.PACKET.pack(4, seq, pts) + b"test")
