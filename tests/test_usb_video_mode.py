@@ -87,7 +87,7 @@ def test_selected_edid_and_cosmic_commands_only_use_selected_mode(mode, monkeypa
     monkeypatch.setattr(randr, 'query_layout', lambda **_: SimpleNamespace(outputs=[]))
     monkeypatch.setattr(h264.subprocess, 'run', lambda cmd, **_: commands.append(cmd))
     h264.force_evdi_desktop_mode('DVI-I-4', mode)
-    assert commands[0] == ['cosmic-randr', 'mode', 'DVI-I-4', str(mode.width), str(mode.height), '--refresh', '60']
+    assert commands[0] == ['cosmic-randr', 'mode', 'DVI-I-4', str(mode.width), str(mode.height), '--refresh', '60', '--scale', '1.0']
 
 
 def test_wrong_hello_fails_cleanly():
@@ -190,3 +190,17 @@ def test_native_tab_s10_fe_plus_requires_level_52_macroblock_budget():
     assert mode.level_idc == 52
     with pytest.raises(ValueError, match='SPS precisa'):
         h264.wire_parameter_sets(au(51), mode, required=True)
+
+
+def test_evdi_scale_nudge_preserves_panel_position_and_scale(monkeypatch):
+    from segunda_tela.display import randr
+    panel = randr.Output('eDP-1', x=300, y=200, width=1920, height=1200, scale=1.5)
+    monkeypatch.setattr(randr, 'query_layout', lambda **_: randr.Layout('cosmic-randr', [panel]))
+    commands = []
+    monkeypatch.setattr(h264.subprocess, 'run', lambda cmd, **_: commands.append(cmd))
+    h264.force_evdi_desktop_mode('DVI-I-4')
+    assert commands == [
+        ['cosmic-randr', 'mode', 'DVI-I-4', '1920', '1200', '--refresh', '60', '--scale', '1.0'],
+        ['cosmic-randr', 'position', 'DVI-I-4', '1580', '200'],
+    ]
+    assert (panel.x, panel.y, panel.scale) == (300, 200, 1.5)

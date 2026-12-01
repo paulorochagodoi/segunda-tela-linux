@@ -132,6 +132,10 @@ def test_usb_h264_layout_rejects_mirror_unknown_geometry_and_other_edid(tmp_path
     layout = Layout("cosmic-randr", [panel, target, other_evdi])
 
     assert h264.extended_output(connector, b"edid desta sessao", layout)
+    target.scale = 1.5
+    assert not h264.extended_output(connector, b"edid desta sessao", layout)
+    target.scale = 1.0
+    assert h264.extended_output(connector, b"edid desta sessao", layout)
     assert not h264.extended_output(connector, b"outro edid", layout)
     target.mirroring = panel.name
     assert not h264.extended_output(connector, b"edid desta sessao", layout)
@@ -157,3 +161,19 @@ def test_usb_h264_wait_binds_the_open_card_with_exact_edid(tmp_path, monkeypatch
     with host, peer:
         assert h264.wait_for_extended_mode(monitor, host, tmp_path) == tmp_path / "card7-DVI-I-3"
     assert checked == [tmp_path / "card7-DVI-I-3"]
+
+
+def test_usb_h264_wait_corrects_restored_scale_even_when_mode_matches(tmp_path, monkeypatch):
+    edid = b'owned output'
+    connector = tmp_path / 'card7-DVI-I-3'
+    connector.mkdir()
+    (connector / 'edid').write_bytes(edid)
+    corrected = []
+    monkeypatch.setattr(h264, 'query_extended_output', lambda *_: bool(corrected))
+    monkeypatch.setattr(h264, 'force_evdi_desktop_mode', lambda name, mode: corrected.append((name, mode)))
+    monkeypatch.setattr(h264.time, 'sleep', lambda _: None)
+    monitor = SimpleNamespace(card=7, edid=edid, mode=(1920, 1200, 60))
+    host, peer = socket.socketpair()
+    with host, peer:
+        assert h264.wait_for_extended_mode(monitor, host, tmp_path) == connector
+    assert corrected == [('DVI-I-3', h264.DEFAULT_MODE)]

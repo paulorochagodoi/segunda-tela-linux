@@ -177,5 +177,6 @@ novo APK; o app mantém `isFormatSupported` e `areSizeAndRateSupported`.
 No ensaio 2560×1600, o COSMIC reaplicou escala 150% à saída EVDI,
 reduzindo a área lógica para aproximadamente 1707×1067. O Surface Android
 media 2880×1800 e preservava 16:10; ampliação do conteúdo deve ser
-investigada primeiro na escala do compositor. Esta mudança não ajusta
-escala automaticamente e não altera a saída eDP.
+investigada primeiro na escala do compositor. O host agora exige escala 1.0 para esta saída e não altera a saída eDP. O ensaio inicial descrito acima foi coletado antes desta correção.
+
+O host exige escala 100% na saída EVDI da sessão, inclusive quando o COSMIC restaura 150%. Aplica o modo com `--scale 1.0` e valida o layout antes da captura. A posição e a escala do painel interno são preservadas.

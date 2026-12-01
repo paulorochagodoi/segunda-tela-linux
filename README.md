@@ -256,3 +256,5 @@ from the Linux bundle commit in the release notes.
 
 MIT project; see [LICENSE](LICENSE) and [NOTICE](NOTICE) for runtime dependency
 licenses. Independent project, not affiliated with Samsung or DisplayLink.
+
+The host requires scale 100% on its own EVDI output, including when COSMIC restores 150%. It sets the selected mode with `--scale 1.0` and verifies the layout before capture. It preserves the internal panel position and scale.

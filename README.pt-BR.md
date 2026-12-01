@@ -256,3 +256,5 @@ separadamente seu commit de build/hash e o commit do pacote Linux.
 
 Licença MIT; [LICENSE](LICENSE) e [NOTICE](NOTICE) descrevem os componentes.
 Projeto independente, sem vínculo com Samsung ou DisplayLink.
+
+O host exige escala 100% na saída EVDI da sessão, inclusive quando o COSMIC restaura 150%. Aplica o modo com `--scale 1.0` e valida o layout antes da captura. A posição e a escala do painel interno são preservadas.

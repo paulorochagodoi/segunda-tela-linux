@@ -83,3 +83,5 @@ simulados. Instalar pacote somente em HOME/XDG temporários, conferir ambas as
 ações do `.desktop`, caminhos especiais, help/import e preferência fora do
 pacote. Nenhum comando de uso real durante essa checagem. Verificar tar
 reproduzível, SOURCE_COMMIT, APK canônico/assinatura e checksums.
+
+O host exige escala 100% na saída EVDI da sessão, inclusive quando o COSMIC restaura 150%. Aplica o modo com `--scale 1.0` e valida o layout antes da captura. A posição e a escala do painel interno são preservadas.

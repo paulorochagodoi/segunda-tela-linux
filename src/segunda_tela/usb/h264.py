@@ -160,6 +160,7 @@ def extended_output(connector: Path, edid: bytes, layout) -> bool:
     return (
         owns_connector(connector, edid)
         and len(matches) == 1
+        and matches[0].scale == 1.0
         and len(enabled) >= 2
         and all(out.position is not None and out.logical_size for out in enabled)
         and evdi_status(layout, {name}).ok
@@ -174,23 +175,22 @@ def query_extended_output(connector: Path, edid: bytes) -> bool:
 
 
 def force_evdi_desktop_mode(connector_name: str, mode: VideoMode = DEFAULT_MODE) -> None:
-    """Ask COSMIC for the selected mode extended to the right of eDP."""
+    """Set only this session's EVDI output, at scale 1 beside the existing panel."""
     from ..display.randr import query_layout
 
     layout = query_layout(timeout=0.2)
     panel = next((out for out in layout.outputs if out.name.startswith("eDP")), None)
-    origin_x = panel.width if panel is not None and panel.width else mode.width
-    if panel is not None:
-        subprocess.run(
-            ["cosmic-randr", "position", panel.name, "0", "0"],
-            check=False, capture_output=True, timeout=3,
-        )
+    origin_x = mode.width
+    origin_y = 0
+    if panel is not None and panel.position is not None and panel.logical_size:
+        origin_x = panel.x + panel.logical_size[0]
+        origin_y = panel.y
     subprocess.run(
-        ["cosmic-randr", "mode", connector_name, str(mode.width), str(mode.height), "--refresh", str(mode.fps)],
+        ["cosmic-randr", "mode", connector_name, str(mode.width), str(mode.height), "--refresh", str(mode.fps), "--scale", "1.0"],
         check=False, capture_output=True, timeout=3,
     )
     subprocess.run(
-        ["cosmic-randr", "position", connector_name, str(origin_x), "0"],
+        ["cosmic-randr", "position", connector_name, str(origin_x), str(origin_y)],
         check=False, capture_output=True, timeout=3,
     )
 
