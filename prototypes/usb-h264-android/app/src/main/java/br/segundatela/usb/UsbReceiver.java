@@ -24,15 +24,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 final class UsbReceiver implements Runnable {
     static final String TAG = "SegundaTelaUsb";
-    private static final int WIDTH = 1920;
-    private static final int HEIGHT = 1200;
-    private static final int FPS = 60;
     private static final int PORT = 5901;
     private static final int MAX_AU = 2 * 1024 * 1024;
     private static final String MIME = MediaFormat.MIMETYPE_VIDEO_AVC;
 
     interface Status {
         void update(UsbReceiver source, String text, boolean ended);
+        default void mode(UsbReceiver source, UsbVideoMode mode) {}
     }
 
     private static final class Packet {
@@ -61,6 +59,7 @@ final class UsbReceiver implements Runnable {
     private final UsbAudio audio;
     private volatile Socket connection;
     private volatile String readerFailure;
+    private volatile UsbVideoMode mode;
 
     UsbReceiver(Surface surface, String token, Status listener) {
         this(surface, token, false, listener);
@@ -130,10 +129,7 @@ final class UsbReceiver implements Runnable {
             socket.getOutputStream().write(token);
             Arrays.fill(token, (byte) 0);
             DataInputStream in = new DataInputStream(new BufferedInputStream(socket.getInputStream(), 65536));
-            if (in.readInt() != 0x53544831 || in.readUnsignedShort() != WIDTH
-                    || in.readUnsignedShort() != HEIGHT || in.readUnsignedShort() != FPS) {
-                throw new IOException("formato inesperado no cabo");
-            }
+            mode = UsbVideoMode.readHello(in);
             long nextSeq = 1;
             long previousPts = -1;
             while (!closed.get()) {
@@ -154,7 +150,8 @@ final class UsbReceiver implements Runnable {
                 previousPts = pts;
             }
         } catch (IOException e) {
-            if (!closed.get()) readerFailure = "Conexão USB encerrada: " + e.getClass().getSimpleName();
+            if (!closed.get()) readerFailure = "Conexão USB encerrada: "
+                    + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } finally {
@@ -176,24 +173,27 @@ final class UsbReceiver implements Runnable {
             next = packets.poll(100, TimeUnit.MILLISECONDS);
         }
         if (next == null || next == END) return;
+        UsbVideoMode negotiated = mode;
+        if (negotiated == null) throw new IOException("HELLO USB não recebido");
+        MediaFormat format = MediaFormat.createVideoFormat(MIME, negotiated.width, negotiated.height);
+        format.setInteger(MediaFormat.KEY_FRAME_RATE, negotiated.fps);
+        format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh);
+        format.setInteger(MediaFormat.KEY_LEVEL, codecLevel(negotiated));
+        format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, MAX_AU);
+        format.setByteBuffer("csd-0", ByteBuffer.wrap(parameterSet(next.data, 7)));
+        format.setByteBuffer("csd-1", ByteBuffer.wrap(parameterSet(next.data, 8)));
+        MediaCodecInfo decoder = pickDecoder(format, negotiated);
+        listener.mode(this, negotiated);
         if (audio != null) {
             mediaClock.start(next.pts, next.arrivalNs);
             new Thread(audio, "usb-aac-play").start();
         }
-        MediaFormat format = MediaFormat.createVideoFormat(MIME, WIDTH, HEIGHT);
-        format.setInteger(MediaFormat.KEY_FRAME_RATE, FPS);
-        format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh);
-        format.setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel5);
-        format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, MAX_AU);
-        format.setByteBuffer("csd-0", ByteBuffer.wrap(parameterSet(next.data, 7)));
-        format.setByteBuffer("csd-1", ByteBuffer.wrap(parameterSet(next.data, 8)));
-        MediaCodecInfo decoder = pickDecoder(format);
         MediaCodecInfo.CodecCapabilities capabilities = decoder.getCapabilitiesForType(MIME);
         if (capabilities.isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency)) {
             format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1);
         }
-        Log.i(TAG, "decoder=" + decoder.getName() + " formato=" + WIDTH + "x" + HEIGHT + "p" + FPS
-                + " High 5.0, baixa_latência=" + format.containsKey(MediaFormat.KEY_LOW_LATENCY));
+        Log.i(TAG, "decoder=" + decoder.getName() + " formato=" + negotiated
+                + ", baixa_latência=" + format.containsKey(MediaFormat.KEY_LOW_LATENCY));
         HandlerThread callbackThread = new HandlerThread("usb-h264-present");
         callbackThread.start();
         try {
@@ -271,19 +271,35 @@ final class UsbReceiver implements Runnable {
         }
     }
 
-    private static MediaCodecInfo pickDecoder(MediaFormat format) throws IOException {
+    private static int codecLevel(UsbVideoMode mode) throws IOException {
+        switch (mode.levelIdc) {
+            case 41: return MediaCodecInfo.CodecProfileLevel.AVCLevel41;
+            case 42: return MediaCodecInfo.CodecProfileLevel.AVCLevel42;
+            case 50: return MediaCodecInfo.CodecProfileLevel.AVCLevel5;
+            case 51: return MediaCodecInfo.CodecProfileLevel.AVCLevel51;
+            default: throw new IOException("Nível AVC não suportado: " + mode.levelIdc);
+        }
+    }
+
+    private static MediaCodecInfo pickDecoder(MediaFormat format, UsbVideoMode mode) throws IOException {
         for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
             if (info.isEncoder() || !info.isHardwareAccelerated()) continue;
             for (String type : info.getSupportedTypes()) {
                 if (!MIME.equalsIgnoreCase(type)) continue;
-                MediaCodecInfo.CodecCapabilities caps = info.getCapabilitiesForType(type);
-                if (caps.isFormatSupported(format)
-                        && caps.getVideoCapabilities().areSizeAndRateSupported(WIDTH, HEIGHT, FPS)) {
-                    return info;
+                try {
+                    MediaCodecInfo.CodecCapabilities caps = info.getCapabilitiesForType(type);
+                    MediaCodecInfo.VideoCapabilities video = caps.getVideoCapabilities();
+                    if (video != null && caps.isFormatSupported(format)
+                            && video.areSizeAndRateSupported(mode.width, mode.height, mode.fps)) {
+                        return info;
+                    }
+                } catch (IllegalArgumentException unsupported) {
+                    // A vendor codec rejecting this mode must not hide another decoder.
+                    Log.w(TAG, "decoder recusou modo: " + info.getName());
                 }
             }
         }
-        throw new IOException("sem decoder AVC por hardware anunciado para High 5.0 em 1920x1200p60");
+        throw new IOException("Modo USB não suportado pelo decoder AVC por hardware: " + mode);
     }
 
     private static byte[] parameterSet(byte[] au, int type) throws IOException {

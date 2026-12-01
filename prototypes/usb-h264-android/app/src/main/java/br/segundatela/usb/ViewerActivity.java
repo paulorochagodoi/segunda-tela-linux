@@ -1,6 +1,8 @@
 package br.segundatela.usb;
 
 import android.app.Activity;
+import android.content.res.Configuration;
+import android.view.Display;
 import android.os.Bundle;
 import android.os.Build;
 import android.graphics.Color;
@@ -36,6 +38,9 @@ public final class ViewerActivity extends Activity implements SurfaceHolder.Call
     private LinearLayout screen;
     private boolean immersive;
     private boolean enteredForSession;
+    private boolean surfaceInterrupted;
+    private UsbVideoMode videoMode = UsbVideoMode.DEFAULT;
+    private FrameLayout videoFrame;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -78,32 +83,21 @@ public final class ViewerActivity extends Activity implements SurfaceHolder.Call
         status.setEllipsize(TextUtils.TruncateAt.END);
         status.setText(R.string.awaiting_usb);
         screen.addView(status);
-        // Host frame is 1920×1200 (16:10). Fill the panel when the aspect matches
-        // (Tab S10 FE landscape 2880×1800); otherwise fit without cropping.
+        // Size from the validated HELLO; touch only toggles local controls.
         FrameLayout frame = new FrameLayout(this) {
             @Override protected void onMeasure(int widthSpec, int heightSpec) {
                 int width = MeasureSpec.getSize(widthSpec);
                 int height = MeasureSpec.getSize(heightSpec);
-                int videoWidth;
-                int videoHeight;
-                long parent = (long) width * 10L;
-                long sixteenTen = (long) height * 16L;
-                if (Math.abs(parent - sixteenTen) <= width) {
-                    videoWidth = width;
-                    videoHeight = height;
-                } else if (parent > sixteenTen) {
-                    videoHeight = height;
-                    videoWidth = height * 16 / 10;
-                } else {
-                    videoWidth = width;
-                    videoHeight = width * 10 / 16;
-                }
+                int[] fitted = videoMode.fit(width, height);
+                int videoWidth = fitted[0];
+                int videoHeight = fitted[1];
                 getChildAt(0).measure(
                         MeasureSpec.makeMeasureSpec(videoWidth, MeasureSpec.EXACTLY),
                         MeasureSpec.makeMeasureSpec(videoHeight, MeasureSpec.EXACTLY));
                 setMeasuredDimension(width, height);
             }
         };
+        videoFrame = frame;
         frame.setBackgroundColor(Color.BLACK);
         SurfaceView player = new SurfaceView(this);
         player.setContentDescription(getString(R.string.video_controls));
@@ -133,15 +127,28 @@ public final class ViewerActivity extends Activity implements SurfaceHolder.Call
         connect.setEnabled(false);
         disconnect.setEnabled(true);
         enteredForSession = false;
+        surfaceInterrupted = false;
         token.setText("");
         token.clearFocus();
         WindowInsetsController insets = getWindow().getInsetsController();
         if (insets != null) insets.hide(WindowInsets.Type.ime());
         enableAudio.setEnabled(false);
-        receiver = new UsbReceiver(surface, value, enableAudio.isChecked(), (source, message, ended) ->
+        receiver = new UsbReceiver(surface, value, enableAudio.isChecked(), new UsbReceiver.Status() {
+            @Override public void mode(UsbReceiver source, UsbVideoMode negotiated) {
                 runOnUiThread(() -> {
                     if (receiver != source) return;
-                    status.setText(message);
+                    videoMode = negotiated;
+                    videoFrame.requestLayout();
+                    if (surface != null) surface.setFrameRate(negotiated.fps,
+                            Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
+                });
+            }
+
+            @Override public void update(UsbReceiver source, String message, boolean ended) {
+                runOnUiThread(() -> {
+                    if (receiver != source) return;
+                    status.setText(ended && surfaceInterrupted
+                            ? "Superfície de vídeo alterada; reconecte. " + message : message);
                     if (!ended && !enteredForSession) {
                         enteredForSession = true;
                         fullscreen.setEnabled(true);
@@ -155,9 +162,12 @@ public final class ViewerActivity extends Activity implements SurfaceHolder.Call
                         connect.setEnabled(surface != null);
                         disconnect.setEnabled(false);
                     }
-                }));
+                });
+            }
+        });
         status.setText(R.string.connecting);
-        Log.i(UsbReceiver.TAG, "display.mode=" + getDisplay().getMode());
+        Display display = getDisplay();
+        Log.i(UsbReceiver.TAG, "display.mode=" + (display == null ? "indisponível" : display.getMode()));
         new Thread(receiver, "usb-h264-receiver").start();
     }
 
@@ -197,13 +207,22 @@ public final class ViewerActivity extends Activity implements SurfaceHolder.Call
 
     @Override public void surfaceCreated(SurfaceHolder holder) {
         surface = holder.getSurface();
-        surface.setFrameRate(60, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
+        surface.setFrameRate(videoMode.fps, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
         connect.setEnabled(receiver == null);
     }
 
-    @Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {}
+    @Override public void onConfigurationChanged(Configuration configuration) {
+        super.onConfigurationChanged(configuration);
+        // Rotation/folding changes available bounds, not the host's wire mode.
+        videoFrame.requestLayout();
+    }
+
+    @Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+        videoFrame.requestLayout();
+    }
 
     @Override public void surfaceDestroyed(SurfaceHolder holder) {
+        surfaceInterrupted = receiver != null;
         surface = null;
         connect.setEnabled(false);
         stopReceiver();
