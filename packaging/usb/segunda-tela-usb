@@ -13,10 +13,12 @@ import subprocess
 import sys
 import tempfile
 import time
+import datetime
 
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
+from segunda_tela.usb.pairing import DeviceStore, CODE_TTL, short_id
 from segunda_tela.usb.preferences import Preferences, load_preferences, preferences_path, save_preferences
 from segunda_tela.usb.video_mode import MODES, SCALES, parse_mode, parse_scale
 
@@ -86,6 +88,69 @@ def choose_mode(force=False):
     return selected.mode
 
 
+def paired_devices():
+    try:
+        return DeviceStore().list()
+    except OSError:
+        return []
+
+
+def dialog_text(mode, scale, code, devices):
+    if devices:
+        pairing = (f"{len(devices)} aparelho(s) pareado(s): toque Conectar com o campo vazio.\n"
+                   "Aparelho novo: digite o código abaixo (uso único).\n")
+    else:
+        pairing = "Primeiro uso do aparelho: digite o código e Conectar. Depois ele conecta sem código.\n"
+    return (f"Modo: {mode} — escala {scale * 100:g}%\nCódigo de pareamento: {code}\n"
+            f"(vale {CODE_TTL // 60:g} min e muda sozinho após 3 erros)\n\n{pairing}"
+            "Deixe áudio desmarcado.\nFeche esta janela para encerrar.\n")
+
+
+def open_dialog(text):
+    # Read text through a private pipe: the pairing code must not
+    # appear in command-line arguments visible through /proc.
+    dialog = subprocess.Popen(["zenity", "--text-info", "--title=Segunda Tela USB", "--width=460",
+        "--height=320", "--ok-label=Encerrar sessão", "--filename=/dev/stdin"],
+        stdin=subprocess.PIPE, text=True)
+    dialog.stdin.write(text)
+    dialog.stdin.close()
+    return dialog
+
+
+def stamp(seconds):
+    return datetime.datetime.fromtimestamp(seconds).strftime("%Y-%m-%d %H:%M")
+
+
+def forget_devices():
+    """List paired devices; forget one, all, or none. Keys never reach a dialog."""
+    store = DeviceStore()
+    devices = store.list()
+    if not devices:
+        subprocess.run(["zenity", "--info", "--title=Segunda Tela USB", "--text=Nenhum aparelho pareado."])
+        return 0
+    all_label = "Esquecer todos"
+    command = ["zenity", "--list", "--title=Segunda Tela USB — Aparelhos pareados", "--width=620", "--height=360",
+               "--column=ID", "--column=Aparelho", "--column=Pareado em", "--column=Último uso",
+               "--hide-column=1", "--print-column=1", "--ok-label=Esquecer selecionado",
+               "--cancel-label=Cancelar", "--extra-button=" + all_label,
+               "--text=Esquecer faz o aparelho pedir o código de novo no próximo uso."]
+    for device in devices:
+        command += [device.device_id, f"Aparelho {short_id(device.device_id)}", stamp(device.created), stamp(device.last_used)]
+    result = subprocess.run(command, capture_output=True, text=True)
+    value = result.stdout.strip()
+    if value == all_label:
+        target, text = None, f"Esquecer todos os {len(devices)} aparelhos pareados?"
+    elif result.returncode == 0 and value in {d.device_id for d in devices}:
+        target, text = value, f"Esquecer o aparelho {short_id(value)}?"
+    else:
+        return 0
+    confirm = subprocess.run(["zenity", "--question", "--title=Segunda Tela USB", "--text=" + text,
+                              "--ok-label=Esquecer", "--cancel-label=Cancelar"])
+    if confirm.returncode == 0:
+        store.forget(target)
+    return 0
+
+
 def error(message):
     print(message, file=sys.stderr)
     if shutil.which("zenity"):
@@ -96,10 +161,16 @@ def main():
     root = ROOT
     if sys.argv[1:] == ["--help"]:
         print("Segunda Tela USB: vídeo EVDI; escolha resolução e escala por modo ao iniciar.\n"
-              "--choose-mode: mostrar seleção mesmo com último modo automático.")
+              "--choose-mode: mostrar seleção mesmo com último modo automático.\n"
+              "--forget-devices: listar aparelhos pareados e esquecer um ou todos.")
         return 0
+    if sys.argv[1:] == ["--forget-devices"]:
+        if not shutil.which("zenity"):
+            error("Dependência ausente: zenity. Veja o README.")
+            return 1
+        return forget_devices()
     if sys.argv[1:] not in ([], ["--choose-mode"]):
-        error("Opção desconhecida. Use --help ou --choose-mode.")
+        error("Opção desconhecida. Use --help, --choose-mode ou --forget-devices.")
         return 1
     state = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "segunda-tela-usb"
     state.mkdir(parents=True, exist_ok=True)
@@ -149,28 +220,33 @@ def main():
             host = subprocess.Popen(["/usr/bin/python3", "-m", "segunda_tela.usb.h264",
                                      "--source", "evdi", "--listen", "--mode", str(mode), "--scale", f"{scale:g}"],
                                     env=env, stdout=subprocess.PIPE, stderr=diagnostics)
-            with selectors.DefaultSelector() as selector:
-                selector.register(host.stdout, selectors.EVENT_READ)
+            selector = selectors.DefaultSelector()
+            selector.register(host.stdout, selectors.EVENT_READ)
+            with selector:
                 if not selector.select(10):
                     raise RuntimeError("Host não forneceu o código em 10 segundos.")
                 line = host.stdout.readline().decode("utf-8")
-            match = re.fullmatch(r"Porta USB 5901\. Código desta sessão: ([0-9]{8})\n", line)
-            if not match or host.poll() is not None:
-                raise RuntimeError("Host não iniciou corretamente.")
-            subprocess.run(adb + ["shell", "am", "start", "-W", "-n",
-                                  "br.segundatela.usb/.ViewerActivity"],
-                           check=True, capture_output=True, timeout=20)
-            # Read text through a private pipe: the pairing code must not
-            # appear in command-line arguments visible through /proc.
-            dialog = subprocess.Popen(["zenity", "--text-info", "--title=Segunda Tela USB", "--width=420",
-                "--height=280", "--ok-label=Encerrar sessão", "--filename=/dev/stdin"],
-                stdin=subprocess.PIPE, text=True)
-            dialog.stdin.write(
-                f"Modo: {mode} — escala {scale * 100:g}%\nCódigo de pareamento: {match[1]}\n\nNo tablet: digite o código e Conectar.\n"
-                "Deixe áudio desmarcado.\nFeche esta janela para encerrar.\n")
-            dialog.stdin.close()
-            while host.poll() is None and dialog.poll() is None:
-                time.sleep(0.2)
+                match = re.fullmatch(r"Porta USB 5901\. Código desta sessão: ([0-9]{8})\n", line)
+                if not match or host.poll() is not None:
+                    raise RuntimeError("Host não iniciou corretamente.")
+                subprocess.run(adb + ["shell", "am", "start", "-W", "-n",
+                                      "br.segundatela.usb/.ViewerActivity"],
+                               check=True, capture_output=True, timeout=20)
+                devices = paired_devices()
+                dialog = open_dialog(dialog_text(mode, scale, match[1], devices))
+                reading = True
+                while host.poll() is None and dialog.poll() is None:
+                    if reading and selector.select(0.2):
+                        line = host.stdout.readline().decode("utf-8")
+                        if not line:
+                            reading = False
+                        rotated = re.fullmatch(r"Novo código desta sessão: ([0-9]{8})\n", line)
+                        if rotated:  # expired or three wrong proofs: show the new code
+                            dialog.terminate()
+                            dialog.wait()
+                            dialog = open_dialog(dialog_text(mode, scale, rotated[1], paired_devices()))
+                    else:
+                        time.sleep(0.2)
             if host.poll() is not None and host.returncode != 0:
                 diagnostics.seek(0)
                 # The host's pairing code is stdout only; diagnostics have no code.

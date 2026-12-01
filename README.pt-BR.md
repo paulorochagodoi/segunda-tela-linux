@@ -191,6 +191,25 @@ a Surface de vídeo, o app encerra de forma controlada e pede reconexão.
 Dobrar/desdobrar e suporte do decoder ainda precisam de ensaio no Fold real.
 A escala HiDPI é escolhida após a resolução (100/125/150/200%) e lembrada separadamente para cada modo.
 
+### Pareamento lembrado
+
+Digite o código de 8 dígitos só na primeira conexão de cada aparelho. O host
+guarda então uma chave de 256 bits por aparelho em
+`~/.config/segunda-tela/devices/` (modo 0600) e o app mantém a sua no Android
+Keystore. As próximas sessões provam a posse da chave por desafio-resposta; a
+chave nunca passa pelo cabo nem aparece em logs ou argumentos. Deixe o campo do
+código vazio para usar a chave salva; digite um código para parear de novo. O
+código é de uso único, vale 5 minutos e é trocado após 3 tentativas erradas (a
+janela acompanha).
+
+Esqueça aparelhos pela ação **Esquecer aparelhos** do atalho ou com
+`~/.local/bin/segunda-tela-usb --forget-devices` (lista com data do pareamento e
+último uso; um ou todos), e por **Esquecer este computador** no app. APK ou host
+antigo cai no fluxo do código. Limites: um pareamento por aparelho; quem lê o
+loopback durante o pareamento, ou roda como o seu usuário Linux, está fora do
+modelo de ameaça. Detalhes e formato dos bytes:
+[docs/USB-PAIRING.md](docs/USB-PAIRING.md). Exige APK `0.5` (5).
+
 ## Limitações e diagnóstico
 
 - **60 Hz é o modo configurado**, sem comprovação de fps entregues/apresentados.

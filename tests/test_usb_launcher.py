@@ -278,3 +278,79 @@ def test_saved_pair_reuse_has_no_scale_dialog(monkeypatch, tmp_path):
     expected, _ = g['load_preferences'](g['preferences_path']())
     assert expected.skip_prompt and expected.scale_for(mode) == 1.25
     assert g['_real_choose_mode']() == mode
+
+
+def _paired_store(g, count=2):
+    store = g['DeviceStore']()
+    ids = [bytes([n + 1]) * 16 for n in range(count)]
+    for n, device in enumerate(ids):
+        store.add(device, bytes([n + 9]) * 32, now=1_700_000_000 + n)
+    return store, ids
+
+
+def _zenity(monkeypatch, g, answers):
+    seen = []
+    def run(cmd, **kwargs):
+        seen.append(cmd)
+        out, code = answers(cmd)
+        return SimpleNamespace(returncode=code, stdout=out)
+    monkeypatch.setattr(g['subprocess'], 'run', run)
+    return seen
+
+
+def test_forget_one_device_after_confirmation(monkeypatch, tmp_path):
+    main, g, _, _ = launcher(monkeypatch, tmp_path)
+    store, ids = _paired_store(g)
+    monkeypatch.setattr(g['sys'], 'argv', ['segunda-tela-usb', '--forget-devices'])
+    seen = _zenity(monkeypatch, g, lambda cmd: (ids[0].hex() + '\n', 0) if '--list' in cmd else ('', 0))
+    assert main() == 0
+    assert [d.device_id for d in store.list()] == [ids[1].hex()]
+    assert any('--question' in cmd for cmd in seen)
+    assert all(not any('key' in part for part in cmd) for cmd in seen)
+    assert not any(cmd[0] == 'adb' for cmd in seen)
+
+
+def test_forget_all_and_cancel(monkeypatch, tmp_path):
+    main, g, _, _ = launcher(monkeypatch, tmp_path)
+    store, ids = _paired_store(g)
+    monkeypatch.setattr(g['sys'], 'argv', ['segunda-tela-usb', '--forget-devices'])
+    _zenity(monkeypatch, g, lambda cmd: ('Esquecer todos\n', 1) if '--list' in cmd else ('', 1))  # declined
+    assert main() == 0 and len(store.list()) == 2
+    _zenity(monkeypatch, g, lambda cmd: ('Esquecer todos\n', 1) if '--list' in cmd else ('', 0))
+    assert main() == 0 and store.list() == []
+
+
+def test_forget_with_no_devices_only_informs(monkeypatch, tmp_path):
+    main, g, _, _ = launcher(monkeypatch, tmp_path)
+    monkeypatch.setattr(g['sys'], 'argv', ['segunda-tela-usb', '--forget-devices'])
+    seen = _zenity(monkeypatch, g, lambda cmd: ('', 0))
+    assert main() == 0 and len(seen) == 1 and '--info' in seen[0]
+
+
+def test_dialog_follows_code_rotation_without_putting_code_in_argv(monkeypatch, tmp_path):
+    main, g, calls, _ = launcher(monkeypatch, tmp_path)
+    _paired_store(g, 1)
+    host = Mock(returncode=None)
+    host.poll.return_value = None
+    lines = iter([b'Porta USB 5901. C\xc3\xb3digo desta sess\xc3\xa3o: 01234567\n',
+                  b'Novo c\xc3\xb3digo desta sess\xc3\xa3o: 76543210\n'])
+    host.stdout.readline.side_effect = lambda: next(lines, b'')
+    first, second = Mock(), Mock()
+    first.poll.return_value = None
+    second.poll.return_value = 0  # operator closes the refreshed dialog
+    dialogs = [first, second]
+    processes = []
+    def popen(args, **kwargs):
+        processes.append(args)
+        return host if len(processes) == 1 else dialogs.pop(0)
+    monkeypatch.setattr(g['subprocess'], 'Popen', popen)
+    selector = Mock()
+    selector.__enter__ = Mock(return_value=selector)
+    selector.__exit__ = Mock(return_value=False)
+    selector.select.return_value = [True]
+    monkeypatch.setattr(g['selectors'], 'DefaultSelector', lambda: selector)
+    assert main() == 0
+    first.terminate.assert_called_once()
+    assert '01234567' in first.stdin.write.call_args.args[0] and '76543210' in second.stdin.write.call_args.args[0]
+    assert '1 aparelho(s) pareado(s)' in second.stdin.write.call_args.args[0]
+    assert all('01234567' not in a and '76543210' not in a for cmd in processes for a in cmd)
