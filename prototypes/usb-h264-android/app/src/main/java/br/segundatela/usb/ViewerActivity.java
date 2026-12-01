@@ -35,6 +35,8 @@ public final class ViewerActivity extends Activity implements SurfaceHolder.Call
     private EditText token;
     private Button connect;
     private Button disconnect;
+    private Button forget;
+    private PairingVault vault;
     private CheckBox enableAudio;
     private Button fullscreen;
     private LinearLayout screen;
@@ -47,6 +49,7 @@ public final class ViewerActivity extends Activity implements SurfaceHolder.Call
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         reconnectRequired = state != null && state.getBoolean(STATE_RECONNECT, false);
+        vault = new PairingVault(this);
         Log.i(UsbReceiver.TAG, "Activity criada; reconexão pendente=" + reconnectRequired);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         screen = new LinearLayout(this);
@@ -54,7 +57,7 @@ public final class ViewerActivity extends Activity implements SurfaceHolder.Call
         screen.setOrientation(LinearLayout.VERTICAL);
         LinearLayout controls = new LinearLayout(this);
         token = new EditText(this);
-        token.setHint(R.string.session_token);
+        token.setHint(vault.paired() ? R.string.session_token_optional : R.string.session_token);
         token.setSingleLine();
         token.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
         token.setFilters(new InputFilter[]{new InputFilter.LengthFilter(8)});
@@ -71,9 +74,20 @@ public final class ViewerActivity extends Activity implements SurfaceHolder.Call
             surfaceInterrupted = false;
             stopReceiver();
         });
+        forget = new Button(this);
+        forget.setText(R.string.forget_computer);
+        forget.setEnabled(vault.paired());
+        forget.setOnClickListener(view -> {
+            // Only the stored pair is erased; a running session is unaffected until it ends.
+            vault.clear();
+            forget.setEnabled(false);
+            token.setHint(R.string.session_token);
+            status.setText(R.string.computer_forgotten);
+        });
         controls.addView(token, new LinearLayout.LayoutParams(0, -2, 1));
         controls.addView(connect);
         controls.addView(disconnect);
+        controls.addView(forget);
         fullscreen = new Button(this);
         fullscreen.setText(R.string.fullscreen);
         fullscreen.setEnabled(false);
@@ -128,7 +142,9 @@ public final class ViewerActivity extends Activity implements SurfaceHolder.Call
     private void startReceiver() {
         String value = token.getText().toString().trim();
         if (receiver != null || surface == null) return;
-        if (!value.matches("[0-9]{8}")) {
+        // Empty field + stored key: reconnect without a code. A typed code pairs (again).
+        boolean useKey = value.isEmpty() && vault.paired();
+        if (!useKey && !value.matches("[0-9]{8}")) {
             status.setText(R.string.invalid_token);
             return;
         }
@@ -142,7 +158,7 @@ public final class ViewerActivity extends Activity implements SurfaceHolder.Call
         WindowInsetsController insets = getWindow().getInsetsController();
         if (insets != null) insets.hide(WindowInsets.Type.ime());
         enableAudio.setEnabled(false);
-        receiver = new UsbReceiver(surface, value, enableAudio.isChecked(), new UsbReceiver.Status() {
+        receiver = new UsbReceiver(surface, useKey ? null : value, vault, enableAudio.isChecked(), new UsbReceiver.Status() {
             @Override public void mode(UsbReceiver source, UsbVideoMode negotiated) {
                 runOnUiThread(() -> {
                     if (receiver != source) return;
@@ -171,6 +187,8 @@ public final class ViewerActivity extends Activity implements SurfaceHolder.Call
                         setViewingMode(false);
                         connect.setEnabled(surface != null);
                         disconnect.setEnabled(false);
+                        forget.setEnabled(vault.paired());
+                        token.setHint(vault.paired() ? R.string.session_token_optional : R.string.session_token);
                     }
                 });
             }

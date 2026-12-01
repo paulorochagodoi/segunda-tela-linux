@@ -10,3 +10,7 @@ trap 'rm -rf "$TMP"' EXIT
   "$ROOT/prototypes/usb-h264-android/app/src/main/java/br/segundatela/usb/UsbVideoMode.java" \
   "$ROOT/prototypes/usb-h264-android/tests/UsbVideoModeTest.java"
 "$JAVA" -cp "$TMP" br.segundatela.usb.UsbVideoModeTest
+"$JAVAC" -encoding UTF-8 -d "$TMP" \
+  "$ROOT/prototypes/usb-h264-android/app/src/main/java/br/segundatela/usb/UsbPairing.java" \
+  "$ROOT/prototypes/usb-h264-android/tests/UsbPairingTest.java"
+"$JAVA" -cp "$TMP" br.segundatela.usb.UsbPairingTest "$ROOT/tests/vectors/usb-pairing-v1.properties"

@@ -15,7 +15,6 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.LockSupport;
@@ -33,8 +32,9 @@ final class UsbAudio implements Runnable {
     private final AtomicBoolean closed = new AtomicBoolean();
     private volatile Socket connection;
 
-    UsbAudio(String token, UsbMediaClock clock) {
-        this.token = token.getBytes(StandardCharsets.US_ASCII);
+    /** `token` is the 8-digit code (old host) or the 32-byte session secret of the pairing handshake. */
+    UsbAudio(byte[] token, UsbMediaClock clock) {
+        this.token = token.clone();
         this.clock = clock;
     }
 
