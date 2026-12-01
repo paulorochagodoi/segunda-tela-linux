@@ -164,6 +164,7 @@ public final class ViewerActivity extends Activity implements SurfaceHolder.Call
                         setViewingMode(true);
                     }
                     if (ended) {
+                        if (!surfaceInterrupted) reconnectRequired = false;
                         receiver = null;
                         enableAudio.setEnabled(true);
                         fullscreen.setEnabled(false);

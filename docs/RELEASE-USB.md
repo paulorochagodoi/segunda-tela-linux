@@ -63,7 +63,7 @@ pendentes. Não trocar host/atalho/symlink/APK em uso para preparar o release.
   da Activity e o modo nativo 2880×1800. Substitui o 0.3 (3), que aceita
   o modo nativo mas perde o aviso de reconexão na dobra, além do
   0.2 (2) de b123386 (`7f48462d…`), que recusa o modo nativo, e o 0.1 (1),
-  SHA256 `038633eb64ddd136228b9fdf7951526f8d9c69b35d62219dfa9be2332184a39e`.
+  SHA256 `362a66a96183b7960ea85cb8df063fb50bd716e5b020bec4e9a0bc4a77b3b257`.
   O código Android é o da etapa A; só `versionName`/`versionCode` mudaram.
 - `SHA256SUMS` e `BUILD-INFO.txt` registram o commit de origem do tar.gz e do
   APK, a árvore Git Android e os comandos/evidências. Se a árvore Android mudar,
