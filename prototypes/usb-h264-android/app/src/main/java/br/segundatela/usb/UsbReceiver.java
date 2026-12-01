@@ -81,6 +81,8 @@ final class UsbReceiver implements Runnable {
         closed.set(true);
         UsbAudio playing = audio;
         if (playing != null) playing.close();
+        byte[] secret = sessionToken;  // UsbAudio holds its own copy
+        if (secret != null) Arrays.fill(secret, (byte) 0);
         closeSocket();
     }
 
@@ -247,7 +249,7 @@ final class UsbReceiver implements Runnable {
         format.setByteBuffer("csd-1", ByteBuffer.wrap(parameterSet(next.data, 8)));
         MediaCodecInfo decoder = pickDecoder(format, negotiated);
         listener.mode(this, negotiated);
-        if (withAudio) {
+        if (withAudio && !closed.get()) {
             UsbAudio playing = new UsbAudio(sessionToken, mediaClock);
             audio = playing;
             if (closed.get()) playing.close();

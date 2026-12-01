@@ -68,6 +68,7 @@ final class PairingVault {
     }
 
     /** Replaces any previous pair. Call only after the host confirmed the new one. */
+    @android.annotation.SuppressLint("ApplySharedPref")  // commit(): the pair must be durable before the session goes on
     boolean save(byte[] id, byte[] key) {
         try {
             // SecretKeySpec copies the array and cannot be destroyed: the plaintext key lives
@@ -86,6 +87,7 @@ final class PairingVault {
         }
     }
 
+    @android.annotation.SuppressLint("ApplySharedPref")
     void clear() {
         prefs.edit().remove(ID).commit();
         try {

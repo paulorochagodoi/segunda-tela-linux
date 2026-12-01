@@ -26,6 +26,7 @@ public final class UsbPairingTest {
         authenticateMatchesVectors();
         authenticateRejectsWrongKeyAndTamperedProof();
         authenticateUnknownDeviceIsRejectedNotOldHost();
+        oldHostThatResetsIsStillAnOldHost();
         System.out.println("UsbPairingTest ok");
     }
 
@@ -200,5 +201,32 @@ public final class UsbPairingTest {
             return i;
         }
         return -1;
+    }
+
+    /** A real old host: reads 8 bytes, closes with 32 unread, so the client sees a reset. */
+    private static void oldHostThatResetsIsStillAnOldHost() throws Exception {
+        try (java.net.ServerSocket server = new java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress())) {
+            Thread host = new Thread(() -> {
+                try (java.net.Socket peer = server.accept()) {
+                    Thread.sleep(300);  // let all 40 client bytes arrive, so 32 stay unread on close
+                    peer.getInputStream().readNBytes(8);
+                    peer.setSoLinger(true, 0);  // the JDK shuts down instead of resetting; force the RST a C/Python close sends
+                } catch (IOException | InterruptedException ignored) {
+                    // the test only needs the close
+                }
+            });
+            host.start();
+            try (java.net.Socket client = new java.net.Socket(java.net.InetAddress.getLoopbackAddress(), server.getLocalPort())) {
+                client.setSoTimeout(3000);
+                try {
+                    UsbPairing.enroll(new DataInputStream(client.getInputStream()), client.getOutputStream(),
+                            vectors.get("code").getBytes(StandardCharsets.US_ASCII), new byte[16], fixed(hex("nc")));
+                    throw new AssertionError("old host accepted STP1");
+                } catch (UsbPairing.OldHost expected) {
+                    // reset or clean close before any byte: the app retries with the old code flow
+                }
+            }
+            host.join();
+        }
     }
 }

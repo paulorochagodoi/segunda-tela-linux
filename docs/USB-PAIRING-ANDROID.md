@@ -15,7 +15,7 @@ only the app.
   orphan.
 - **Fallback.** If the host answers `00` (it forgot this device) the app says
   so and waits for a code. If an old host closes the connection before sending
-  any byte, an ENROLL retries once with the old code flow; a timeout, a partial
+  any byte (a clean close or a TCP reset: it reads 8 bytes and leaves the rest unread), an ENROLL retries once with the old code flow; a timeout, a partial
   reply or an AUTH failure never does.
 - **Forget.** **Esquecer este computador** deletes the Keystore alias and the id.
 - **Audio.** The AAC port authenticates with the session secret derived in the

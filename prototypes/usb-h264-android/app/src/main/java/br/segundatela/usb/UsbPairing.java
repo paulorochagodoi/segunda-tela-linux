@@ -115,7 +115,14 @@ final class UsbPairing {
         random.nextBytes(nc);
         out.write(concat(header(OP_ENROLL), nc, previousId));
         out.flush();
-        int first = in.read();
+        int first;
+        try {
+            first = in.read();
+        } catch (java.net.SocketException reset) {
+            // An old host reads 8 bytes and closes with the rest unread: the kernel answers
+            // with a reset instead of a clean close. Still "no byte at all".
+            throw new OldHost();
+        }
         if (first < 0) throw new OldHost();
         byte[] nh = new byte[NONCE];
         nh[0] = (byte) first;
