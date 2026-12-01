@@ -30,7 +30,7 @@ def test_usb_h264_rejects_truncated_frame():
     host, peer = socket.socketpair()
     token = b"33333333"
     with host, peer:
-        host.sendall(h264.HELLO.pack(b"STH1", h264.WIDTH, h264.HEIGHT, h264.FPS))
+        host.sendall(h264.HELLO.pack(b"STH1", h264.DEFAULT_MODE.width, h264.DEFAULT_MODE.height, h264.DEFAULT_MODE.fps))
         host.sendall(h264.PACKET.pack(20, 1, 0) + b"short")
         host.shutdown(socket.SHUT_WR)
         with pytest.raises(EOFError, match="incompleto"):
@@ -49,7 +49,7 @@ def test_usb_h264_reader_checks_profile_level_and_packet_sequence(level, end_seq
     token = b"44444444"
     host, peer = socket.socketpair()
     with host, peer:
-        host.sendall(h264.HELLO.pack(b"STH1", h264.WIDTH, h264.HEIGHT, h264.FPS))
+        host.sendall(h264.HELLO.pack(b"STH1", h264.DEFAULT_MODE.width, h264.DEFAULT_MODE.height, h264.DEFAULT_MODE.fps))
         host.sendall(h264.PACKET.pack(len(frame), 1, 0) + frame)
         host.sendall(h264.PACKET.pack(0, end_sequence, 0))
         if error is None:
@@ -68,7 +68,7 @@ def test_usb_h264_mode_matches_accepts_truncated_59hz():
 
 def test_usb_h264_capture_does_not_repeat_previous_evdi_publication():
     events = iter((1, 1, 3))
-    frame = memoryview(bytes(h264.WIDTH * h264.HEIGHT * 4))
+    frame = memoryview(bytes(h264.DEFAULT_MODE.width * h264.DEFAULT_MODE.height * 4))
     stop = threading.Event()
     released = []
     pushed = []
@@ -81,7 +81,7 @@ def test_usb_h264_capture_does_not_repeat_previous_evdi_publication():
         SECOND=1_000_000_000,
     )
     monitor = SimpleNamespace(
-        mode=(h264.WIDTH, h264.HEIGHT, 59),
+        mode=(h264.DEFAULT_MODE.width, h264.DEFAULT_MODE.height, 59),
         wait_frame_damage=lambda _seq, _timeout: (next(events), frame, []),
         release_frame=lambda: released.append(True),
     )
