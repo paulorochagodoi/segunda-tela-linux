@@ -1,261 +1,193 @@
-# Segunda Tela para Linux
+# Segunda Tela USB for Linux
 
-**English below.**
+[Português do Brasil](README.pt-BR.md)
 
-Projeto **independente e não oficial** para usar um tablet (por exemplo Galaxy Tab)
-como **segunda tela estendida** no **Pop!_OS** e outros desktops Linux, via
-**Wi-Fi Display (Miracast) sobre Wi-Fi Direct** — source RTSP + H.264 em MPEG-TS/RTP.
+Use an Android tablet as an **extended Linux monitor over a USB cable**.
+The current daily-use path captures an EVDI virtual monitor, encodes H.264
+with GStreamer VA, and displays it in the project's Android app.
+The fixed mode is **1920×1200 at a configured 60 Hz**, landscape 16:10,
+video only. Input stays on the Linux computer.
 
-> Não é afiliado à Samsung Electronics. Não redistribui o app da Microsoft Store
-> nem marcas/ícones da Samsung. Veja [docs/FINDINGS.md](docs/FINDINGS.md) e [NOTICE](NOTICE).
+Paulo reported prolonged, successful use on a **Galaxy Tab S10 FE**, including
+an image filling the tablet without black bars. This is user validation of
+that setup, **not a measurement or guarantee of sustained 60 presented fps**.
+The project remains an early, hardware-dependent implementation.
 
-## O que funciona / o que não
+## Compatibility and prerequisites
 
-| Recurso | Status |
-|---------|--------|
-| Descoberta Wi-Fi Direct (NetworkManager D-Bus, WFD IEs) — `segunda-tela list` | Implementado · **não testado em hardware** |
-| Conexão P2P ao tablet (`--device`) com WFD IEs de source | Implementado · **não testado em hardware** |
-| Source WFD completo: M1→M7, keep-alive M16, negociação de formato | Implementado · testado em loopback contra sink simulado |
-| Negociação: 1920x1200p60 (VESA) / 1080p60/30 (CEA), fallback 1080p30 | Implementado · testes unitários |
-| Mídia WFD: H.264 em MPEG-TS (PID 0x1011) sobre RTP/MP2T, RTCP opcional | Implementado · validado codificando+decodificando localmente |
-| Encoder VA-API (`vah264enc` / `vaapih264enc`), fallback `x264enc` | Implementado |
-| **Estender**: monitor virtual EVDI com EDID próprio (1920x1200, 2560x1600, 1080p) | Implementado · **não testado em hardware** |
-| Captura só do monitor virtual: portal ScreenCast (COSMIC) ou leitura direta do EVDI | Implementado · **não testado em hardware** |
-| Espelhar (`--mode mirror`) via portal / X11 | Implementado |
-| USB cabo: adb como túnel de portas (no lugar do Connlib) → *source ready* MS-MICE na :7250 do tablet, tablet conecta de volta na :7236; RTP pelo tether | Implementado · testado contra tablet simulado · **não testado em hardware** |
-| USB cabo VNC (`--usb-vnc`): o mesmo monitor EVDI, só essa saída, RFB (Tight/ZRLE) via `adb reverse` :5900 e bVNC; toque por uinput nessa saída | Implementado · testado sem hardware · **não testado no Tab** |
-| Pareamento MCF “Second Screen” one-tap da Samsung | **Não** — ver [docs/SAMSUNG_MCF.md](docs/SAMSUNG_MCF.md) |
-| UIBC / toque / S Pen | Não implementado |
+- Linux **x86_64** with a **COSMIC Wayland** session and `cosmic-randr`.
+  The host uses COSMIC's output management and verifies that EVDI is extended.
+  Other desktops, X11, ARM Linux and other Android models are not validated.
+- Python **3.10+** at `/usr/bin/python3`, system PyGObject (`gi`), GStreamer
+  1.x with `appsrc`, `appsink`, `vapostproc`, `vah264enc`, and `h264parse`.
+  A working VA driver/GPU must encode **H.264 High 5.0, 1920×1200p60**.
+  There is no software encoder fallback in this USB path.
+- EVDI kernel module compatible with the running kernel, matching **libevdi**,
+  an available EVDI DRM device, and user access to that device. Secure Boot
+  may require enrolling the DKMS signing key before the module can load.
+- `adb`, `zenity`, a USB data cable, Android USB debugging enabled, and the
+  computer authorized on the tablet. Use one authorized device, or set
+  `ANDROID_SERIAL` to the intended device's serial before launching.
+- Android **11 / API 30+**, hardware MediaCodec support for the above AVC
+  format, and the included `br.segundatela.usb` app installed.
 
-### Por que a versão 0.2 “não fazia nada” no Wi-Fi
+The Linux archive contains Python source and launch/install scripts, not a
+self-contained ELF executable, AppImage or `.deb`. It does **not** bundle or
+install drivers, Python, GStreamer, VA libraries, ADB or Zenity. Its source
+is architecture-independent; this candidate targets the validated x86_64
+setup only. The older `scripts/build-deb.sh` targets the legacy Python CLI;
+it does not package the daily-use USB launcher.
 
-1. **Nunca fazia P2P** — só escutava RTSP na LAN; o tablet não tinha como achar o PC.
-2. **Esperava o tablet falar primeiro.** No WFD o *source* envia o M1
-   (`OPTIONS * Require: org.wfa.wfd1.0`) logo após o TCP; um sink real fica
-   esperando para sempre.
-3. **Mandava `rtph264pay`.** Sinks Miracast esperam **MPEG-TS** em RTP (PT 33).
+On Pop!_OS/Ubuntu, prerequisite package names commonly include `python3-gi`,
+`gir1.2-gstreamer-1.0`, `gstreamer1.0-tools`, `gstreamer1.0-plugins-base`,
+`gstreamer1.0-plugins-bad` (VA and H.264 parser), `gstreamer1.0-plugins-good`,
+`adb`, `zenity`, `evdi-dkms` and `libevdi1`. Availability and VA driver packages
+vary by distribution. `cosmic-randr` comes from COSMIC. Review
+[scripts/setup-evdi.sh](scripts/setup-evdi.sh) and [COSMIC notes](docs/COSMIC.md)
+before using the optional EVDI setup script: it uses root, changes kernel
+configuration and can build/download upstream EVDI if distro packages fail.
+**Do not run setup or change drivers during an active session.**
 
-A 0.3 corrige os três.
+## Install the Linux app
 
-## Requisitos
+Download the Linux `.tar.gz`, Android APK and `SHA256SUMS` from the
+[releases page](https://github.com/paulorochagodoi/segunda-tela-linux/releases)
+when published. Until publication, build a candidate as described below.
 
-- Pop!_OS 24.04 (COSMIC) ou 22.04 (GNOME), ou Ubuntu equivalente
-- Wi-Fi com P2P no NetworkManager (`nmcli device` mostra `p2p-dev-wlan0/wlo1`)
-- GStreamer 1.0 (base/good/**bad**/ugly/libav/pipewire) + VA-API (`mesa-va-drivers`)
-- `python3-gi` (Gio para NetworkManager e portal; GTK4/libadwaita para a UI)
-- Para **estender**: `evdi-dkms` + `libevdi1` (pacotes da distro; se não
-  compilarem no seu kernel, o `setup-evdi.sh` instala o release do GitHub via
-  DKMS). Secure Boot: cadastre a chave MOK — ver [docs/COSMIC.md](docs/COSMIC.md#secure-boot-mok)
+In the directory containing the downloaded assets:
 
-```bash
-sudo ./scripts/install-deps-popos.sh
-sudo ./scripts/setup-evdi.sh      # monitor virtual (uma vez)
-./scripts/install.sh
-segunda-tela doctor
+```sh
+sha256sum -c SHA256SUMS
+mkdir segunda-tela-extracted
+tar -xzf segunda-tela-usb-linux-*.tar.gz -C segunda-tela-extracted
+cd segunda-tela-extracted/segunda-tela-usb-linux-*
+/usr/bin/python3 packaging/usb/install.py
 ```
 
-Guia completo do Pop!_OS 24.04 / COSMIC: **[docs/COSMIC.md](docs/COSMIC.md)**.
+Run the installer as your ordinary desktop user, **without sudo**. It copies
+the bundle to `$XDG_DATA_HOME/segunda-tela-usb/<commit>` (default
+`~/.local/share`), creates `~/.local/bin/segunda-tela-usb`, and registers
+**Segunda Tela USB** in the application menu. It does not start the app,
+install dependencies, modify the display or connect a tablet. `SOURCE_COMMIT`
+identifies the full source revision. After installation, the extracted download
+can be moved or removed. The installed directory must remain in place.
 
-## Uso
+For a desktop icon, copy the generated `segunda-tela-usb.desktop` from
+`$XDG_DATA_HOME/applications` (default `~/.local/share/applications`) to your
+desktop folder; mark it trusted/executable if your desktop requires that.
+The application-menu shortcut does not need this extra copy.
 
-```bash
-# No tablet: abra a recepção de tela sem fio e deixe esperando.
-segunda-tela list                                    # tablets/sinks Miracast por perto
-segunda-tela --mode extend --device "Galaxy Tab S9"  # monitor virtual + Wi-Fi Direct + WFD
-segunda-tela --mode mirror --device "Galaxy Tab S9"  # espelhar
-segunda-tela --mode extend --device "Galaxy Tab S9" --capture portal # captura pelo portal (fallback)
+The installer refuses to overwrite an existing shortcut or revision. To
+update, first end your session deliberately, back up/move the old
+`~/.local/bin/segunda-tela-usb` and application-menu `.desktop` out of the way,
+then run the new installer. Keep the old revision for rollback. This also
+protects custom launchers already used by early adopters. No automatic updater
+or uninstall script is included.
 
-segunda-tela --ui              # UI: procurar, escolher, estender/espelhar, conectar
-segunda-tela --loopback-test   # CI / sem tablet (M1–M7 + RTSP simples)
-segunda-tela doctor            # checa EVDI, encoders, P2P, portal, USB/adb
+## Install the Android app
+
+Install the downloaded APK through Android's package installer (allow the
+chosen source if Android asks), or, after USB debugging authorization:
+
+```sh
+adb install -r segunda-tela-usb-android-debug.apk
 ```
 
-No modo estender, os quadros são lidos direto do monitor virtual EVDI — sem
-seletor do portal, sem risco de capturar o eDP-1. Na primeira vez, posicione
-“Segunda Tela” em Configurações → Telas.
+The candidate is a **debug-signed APK**, versionName `0.1`, versionCode `1`,
+package `br.segundatela.usb`, with no native ABI-specific libraries. There is
+no production signing/update channel yet. If Android rejects an update with
+a different signing certificate, keep the current installation until you
+have deliberately planned its removal; uninstalling deletes app data.
+Do not install/update while using the tablet as a monitor.
 
-### UI: «No module named gi»
+## Connect and end a session
 
-O `gi` **não** se instala com pip no venv isolado. Reinstale assim:
+1. Connect the USB data cable, unlock the tablet, and accept USB debugging
+   authorization. Ensure the APK and Linux prerequisites are installed.
+2. Open **Segunda Tela USB** from the Linux application menu, or run
+   `~/.local/bin/segunda-tela-usb` from a terminal in your COSMIC session.
+3. The launcher creates an ADB reverse tunnel for **5901**, opens the Android
+   app and displays a fresh **8-digit pairing code on Linux**. Enter it in
+   the tablet app, leave **audio unchecked**, and tap **Conectar**.
+4. The host creates the EVDI output after authentication and asks COSMIC for
+   1920×1200/60, extended to the right of the built-in eDP panel. Move windows
+   onto it with the Linux mouse/keyboard. Keep the tablet in landscape.
+5. Receiving video enters fullscreen. Tap the image or use Android Back to
+   show controls; **Tela cheia** hides them again. Edge gestures reveal system
+   bars temporarily. The app fits the image without cropping.
+6. Close the Linux code window / press **Encerrar sessão**, or choose
+   **Encerrar** in the tablet app. The launcher stops only its own host and
+   removes only the tunnel it created. EVDI disconnects with the host. Start
+   again for a new session and code.
 
-```bash
-sudo apt update
-sudo apt install -y python3-gi python3-gi-cairo gir1.2-gtk-4.0 gir1.2-adw-1 \
-  gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
-  gstreamer1.0-plugins-ugly gstreamer1.0-libav gstreamer1.0-pipewire
-cd /caminho/do/segunda-tela-linux
-rm -rf .venv
-./scripts/install.sh
-segunda-tela --ui
+A second launch refuses to take over an existing launcher or occupied host
+port. It does not reconnect or stop another live host. If a stale ADB tunnel
+blocks a new start, close the old session first; only when no session uses it,
+remove it with `adb reverse --remove tcp:5901` and relaunch. In a terminal,
+launcher errors and host diagnostics go to stderr; pairing codes are not
+persisted in launcher logs or passed as Zenity command-line arguments; the
+code window reads a private stdin pipe. Do not share codes or capture them in reports.
+
+## Limits and troubleshooting
+
+- **60 Hz is a configured mode**, not proof of delivered/displayed fps.
+  Capture, GPU, decoder and compositor can reduce cadence. No sustained-fps,
+  optical-latency or audio-sync acceptance is claimed by this release.
+- Resolution is fixed at 1920×1200. A different tablet aspect ratio can show
+  bars. Resolution selection is **future work: [issue #4](https://github.com/paulorochagodoi/segunda-tela-linux/issues/4)**.
+- The current host may reposition the internal eDP display to `(0,0)` while
+  extending EVDI to its right. Other multi-monitor arrangements are unvalidated.
+  Changing output layout during capture invalidates the session and requires
+  reconnection; this prevents capture from continuing under an unknown layout.
+- This release's daily-use workflow is **video only**. Audio code/port 5902
+  exists experimentally; the launcher neither enables it nor creates its
+  tunnel. Tablet touch/keyboard do not control Linux in this mode.
+- VA plugin presence alone does not prove the GPU can encode the required
+  profile. After dependencies are installed, `gst-inspect-1.0 vah264enc`,
+  `gst-inspect-1.0 vapostproc` and `gst-inspect-1.0 h264parse` help diagnose
+  missing elements. EVDI also requires matching module/library and DRM access.
+- USB authorization, screen lock, unplugging, app backgrounding, display changes
+  or a host failure can end a session. Reopen the shortcut and reconnect only
+  after the previous session has ended. There is no unattended reconnect.
+
+## Build and verify without installing
+
+Linux bundle (Git, Bash, GNU tar and Python are needed):
+
+```sh
+./scripts/build-usb-bundle.sh /absolute/path/to/output
 ```
 
-### Modo USB (cabo)
+Run from a clean committed checkout. The script archives exactly `HEAD`,
+records its full SHA in `SOURCE_COMMIT`, and emits a deterministic archive.
+No system installation, live host or tablet access is performed.
 
-```bash
-sudo ./scripts/install-udev-samsung.sh
-sudo apt install adb
-# No tablet: Tethering USB **e** Depuração USB (aceite “Permitir depuração USB”)
-segunda-tela doctor                   # seção "-- USB --": adb, autorização, tether, IP do tablet, portas
-segunda-tela -v --usb --mode extend   # mesmo caminho EVDI (estender) do Wi-Fi
-segunda-tela usb --prefer-adb
+Android needs **JDK 17**, **Android SDK 34** and **Gradle 8.11.1** (AGP 8.7.3).
+There is no Gradle wrapper in this repository. Use the same clean checkout
+as the Linux archive, an installed SDK and a prepopulated dependency cache:
+
+```sh
+gradle --offline --no-daemon -p prototypes/usb-h264-android :app:assembleDebug :app:lintDebug
+cp prototypes/usb-h264-android/app/build/outputs/apk/debug/app-debug.apk /absolute/path/to/output/segunda-tela-usb-android-debug.apk
+cd /absolute/path/to/output
+sha256sum segunda-tela-usb-linux-*.tar.gz segunda-tela-usb-android-debug.apk > SHA256SUMS
 ```
 
-O app do Windows, no cabo, roda **WFD/RTSP comum** dentro de um túnel de
-portas USB (Connlib): o PC manda um *source ready* (MS-MICE) para a porta
-7250 do tablet e o tablet conecta de volta na 7236 do PC. Aqui o adb faz o
-papel do túnel: `adb reverse tcp:7236`, grava a config de cabo
-(`{"USB":1}`) do app `com.samsung.android.secondscreen`, abre o app,
-envia o *source ready* por `adb forward` e espera o tablet conectar. O vídeo
-(RTP/UDP) vai pelo IP do tether. O app do tablet normalmente é acordado por
-Bluetooth (MCF), que não reproduzimos — abra a “Segunda tela” no painel
-rápido antes. Se não atender, use Wi-Fi Direct (`--device`). Detalhes:
-[docs/USB.md](docs/USB.md).
+The APK alone does not embed a Git SHA. Publish the full commit, APK SHA256,
+signing certificate fingerprint and build evidence alongside both artifacts.
+`--offline` fails if build dependencies were not provisioned beforehand.
+[Release preparation notes](docs/RELEASE-USB.md) describe the candidate and
+checks. Hardware testing must be separately coordinated.
 
-### Cabo com VNC (estender de verdade)
+## Other experimental paths
 
-O modo `--usb` acima ainda depende do receptor Miracast do tablet. Para estender
-o desktop pelo cabo sem Wi-Fi Display:
+- [USB VNC](docs/CABO-VNC.md): legacy framebuffer/JPEG path using a VNC viewer;
+  distinct from this H.264 app and port. Not the 1200p daily-use workflow.
+- Wi-Fi Display / Miracast: legacy CLI/UI, NetworkManager Wi-Fi P2P and WFD;
+  experimental interoperability. See [docs](docs/) and `segunda-tela --help`
+  after a source install via `scripts/install.sh` (which installs dependencies).
+- [H.264 engineering/test protocol](docs/USB-H264-PROTOTIPO.md): synthetic
+  patterns and performance measurement procedure, not required for normal use.
 
-```bash
-# Tablet: Depuração USB aceita, e o app bVNC (com.iiordanov.freebVNC) instalado.
-segunda-tela doctor
-segunda-tela --usb-vnc
-```
-
-O PC cria a "Segunda Tela" (EVDI, à direita do eDP-1), escuta VNC só em
-`127.0.0.1:5900` e faz `adb reverse tcp:5900 tcp:5900`. A senha sai no
-terminal. O bVNC abre sozinho em `vnc://127.0.0.1:5900`. O toque volta por um
-dispositivo uinput mapeado só nessa saída. O `wayvnc` do Pop!_OS 24.04 (0.7.2)
-não serve: o cosmic-comp não tem `wlr-screencopy`. Passo a passo:
-[docs/CABO-VNC.md](docs/CABO-VNC.md).
-
-### Log e «não é possível exibir o conteúdo porque não é seguro»
-
-Todo start grava um log de depuração rotativo em
-`~/.local/state/segunda-tela/segunda-tela.log` (o caminho aparece na
-primeira linha), com a troca RTSP M1–M16 **literal**: inclusive a resposta do
-tablet ao M3 (`wfd_video_formats`, `wfd_audio_codecs`, `wfd_client_rtp_ports`,
-`wfd_content_protection` e parâmetros próprios da Samsung). `--dump-rtsp`
-mostra a mesma troca no terminal, e `--log-file` muda o caminho.
-
-Até a v0.3.2 o M3 perguntava `wfd_content_protection`. Os tablets Galaxy
-respondem `HDCP2.x port=…` e então esperam uma sessão HDCP (é o que o
-Miracast do Windows faz, na porta 25030). Como nunca fazemos HDCP, o tablet
-recusava com «não é seguro». A partir da 0.3.3 fazemos como o
-gnome-network-displays: o padrão (`--no-hdcp`) não menciona proteção de
-conteúdo no M3 nem no M4. `--probe-hdcp` só serve para diagnóstico.
-
-No Galaxy Tab S10 FE 5G (0.3.3, `ab466a7`) o M1–M7 já fechava sem HDCP e o
-tablet ainda mostrava a mesma frase, com ecrã preto e TEARDOWN ~9 s depois.
-O fluxo de mídia é que falhava: o M4 não negociava áudio (a Samsung trata
-MPEG-TS só de vídeo como conteúdo inseguro) e o SETUP `19000-19001` metia
-`rtpbin` mesmo com RTCP 0 no M3, o que gerava
-`gst_mini_object_unref: assertion 'mini_object != NULL' failed`. O fluxo
-agora segue o gnome-network-displays (MPEG-TS em RTP payload 33, porta
-19000, sem `rtpbin`, AAC silenciosa). No Tab S10 FE o nível anunciado é só
-3.1, então o modo é 1280×720p30 com SPS nível 3.1. `--gnd-compat` manda o
-1080p30 fixo desse projeto.
-
-O aviso `dnsmasq … CAP_CHOWN` no journal vem do dnsmasq que o NetworkManager
-sobe para o grupo P2P (DHCP do tablet). Ele é inofensivo: o tablet recebe o IP
-normalmente.
-
-## Análise do app Windows
-
-O app da Store `Segunda tela` (9PLTXW5DX5KB) foi inspecionado com
-[REA](https://github.com/morluto/rea) (inventário PE/CLI + strings). Conclusão:
-há caminho **MCF** (proprietário) e caminho **Miracast/P2P**. Este projeto
-implementa o caminho aberto. Detalhes e evidências: `docs/FINDINGS.md`.
-
-## Créditos e licença
-
-MIT — ver [LICENSE](LICENSE). O comportamento de Wi-Fi P2P/WFD foi estudado no
-[GNOME Network Displays](https://gitlab.gnome.org/GNOME/gnome-network-displays)
-(GPL-3.0) como referência; o código aqui foi escrito do zero em Python a partir
-da especificação Wi-Fi Display, sem copiar código do GND (detalhes em
-[NOTICE](NOTICE)). EVDI, GStreamer, PipeWire e NetworkManager são usados em
-tempo de execução, com as licenças deles.
-
----
-
-# Segunda Tela for Linux (English)
-
-Unofficial, independent **Wi-Fi Display (Miracast) source over Wi-Fi Direct**
-so a tablet can act as an **extended** second screen on **Pop!_OS** / Linux.
-**Not affiliated with Samsung.**
-
-What's new in 0.3:
-
-- `segunda-tela list` discovers Wi-Fi P2P peers through NetworkManager D-Bus
-  and shows which ones advertise WFD sink IEs.
-- `segunda-tela --mode extend --device <name|MAC|path>` forms a Wi-Fi Direct
-  group carrying our source WFD IEs, then runs a proper WFD source: we send M1,
-  query sink caps (M3), pick a mode (VESA 1920x1200p60 → CEA 1080p60/30 →
-  1080p30 fallback), send M4/M5, handle SETUP/PLAY, keep-alives, RTCP if the
-  sink asks, and stream H.264 in MPEG-TS over RTP (PT 33) to the sink's RTP
-  port (usually 19000).
-- **Extend** creates an EVDI virtual connector with our own EDID (1920x1200,
-  2560x1600, 1080p @60) so COSMIC treats it as a real monitor, then captures
-  *only that output* by grabbing its frames straight from EVDI (no portal
-  dialog). The ScreenCast portal is a fallback (`--capture portal`, or EVDI
-  unusable); a remembered portal choice that is not the EVDI output is
-  discarded.
-- H.264 via VA-API (`vah264enc`, then `vaapih264enc`) with `x264enc` fallback.
-- GTK UI: discover peers, pick one, extend/mirror toggle, connect.
-
-```bash
-sudo ./scripts/install-deps-popos.sh && sudo ./scripts/setup-evdi.sh && ./scripts/install.sh
-segunda-tela doctor
-segunda-tela list
-segunda-tela --mode extend --device "Galaxy Tab S9"
-```
-
-Pop!_OS 24.04 / COSMIC walkthrough and known uncertainties:
-[docs/COSMIC.md](docs/COSMIC.md). Real-hardware paths (P2P, EVDI, portal,
-VAAPI) are **untested in CI**; the RTSP/WFD exchange is covered by a loopback
-test against a simulated sink, and the media pipeline was validated by
-encoding and decoding locally.
-
-USB cable mode (0.3.2): reverse engineering showed that Samsung's cable mode
-is plain WFD/RTSP inside a per-port USB tunnel (Connlib). The PC sends an
-MS-MICE SOURCE_READY to the tablet's port 7250, and the tablet connects back
-to the PC's RTSP port 7236. With `--usb` we use adb as the tunnel
-(`adb reverse tcp:7236`, `adb forward` → 7250). We also write the receiver's
-cable config (`com.samsung.android.secondscreen`), open the app, send
-SOURCE_READY, and fall back to dialling any RTSP sink port. RTP goes over the
-tether IP. The tablet app is normally woken over Bluetooth (MCF), which we
-don't reproduce, so open "Second screen" on the tablet first; Wi-Fi Direct
-(`--device`) remains the fallback. `segunda-tela doctor` has a USB section
-(adb, authorization, tether iface/IP, peer reachability, ports). Details:
-[docs/USB.md](docs/USB.md). Samsung's MCF one-tap pairing is out of scope.
-
-`segunda-tela --usb-vnc` (0.3.8) is the cable path that does not use Miracast:
-the EVDI output is placed to the right of eDP-1 and served alone over VNC
-through `adb reverse tcp:5900`, with bVNC Free launched on the tablet and
-touch injected by a uinput device mapped to that output. noble's wayvnc 0.7.2
-cannot select the output on COSMIC (no `wlr-screencopy`). Steps and limits:
-[docs/CABO-VNC.md](docs/CABO-VNC.md).
-
-Content protection (0.3.3): Galaxy sinks answer `wfd_content_protection:
-HDCP2.x port=…` when M3 asks for it, then expect an HDCP session (Windows'
-Miracast stack runs HDCP 2.x on port 25030). We never do HDCP, so the tablet
-showed "can't display content because it's not secure". Like
-gnome-network-displays, M3 and M4 now leave content protection out entirely
-(`--no-hdcp`, the default). `--probe-hdcp` only asks, for diagnostics.
-
-A later Tab S10 FE 5G run (`ab466a7`) still showed that message after a clean
-M1–M7: the MPEG-TS had no audio (Samsung often rejects a video-only stream as
-not secure) and SETUP `client_port=19000-19001` forced `rtpbin` even though
-M3 reported RTCP port 0, which logged
-`gst_mini_object_unref: assertion 'mini_object != NULL' failed` and ended in
-TEARDOWN. The stream follows gnome-network-displays (MPEG-TS over RTP payload 33, port
-19000, no `rtpbin`, silent AAC). On the Tab S10 FE the advertised level is
-only 3.1, so the mode is 1280×720p30 with SPS level 3.1. `--gnd-compat`
-sends that project's hardcoded 1080p30 instead.
-
-Every run writes a rotating debug log,
-`~/.local/state/segunda-tela/segunda-tela.log`, with the verbatim RTSP
-exchange. `--dump-rtsp` echoes that exchange to the console.
-
-License: MIT. Wi-Fi P2P/WFD behaviour was studied in GNOME Network Displays
-(GPL-3.0) as a reference only; no GND code was copied — see [NOTICE](NOTICE).
+MIT project; see [LICENSE](LICENSE) and [NOTICE](NOTICE) for runtime dependency
+licenses. Independent project, not affiliated with Samsung or DisplayLink.
