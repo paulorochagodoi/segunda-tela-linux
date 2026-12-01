@@ -16,6 +16,8 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -50,32 +52,35 @@ final class UsbReceiver implements Runnable {
     private static final Packet END = new Packet(null, 0, 0);
 
     private final Surface surface;
-    private final byte[] token;
+    private final byte[] code;  // null: authenticate with the stored key
+    private final PairingVault vault;
+    private final boolean withAudio;
+    private final SecureRandom random = new SecureRandom();
+    private volatile byte[] sessionToken;
     private final Status listener;
     private final ArrayBlockingQueue<Packet> packets = new ArrayBlockingQueue<>(4);
     private final AtomicBoolean closed = new AtomicBoolean();
     private final Metrics metrics = new Metrics();
     private final UsbMediaClock mediaClock;
-    private final UsbAudio audio;
+    private volatile UsbAudio audio;
     private volatile Socket connection;
     private volatile String readerFailure;
     private volatile UsbVideoMode mode;
 
-    UsbReceiver(Surface surface, String token, Status listener) {
-        this(surface, token, false, listener);
-    }
-
-    UsbReceiver(Surface surface, String token, boolean withAudio, Status listener) {
+    /** `code` is the typed 8-digit code (first pairing) or null to use the key stored in `vault`. */
+    UsbReceiver(Surface surface, String code, PairingVault vault, boolean withAudio, Status listener) {
         this.surface = surface;
-        this.token = token.getBytes(StandardCharsets.US_ASCII);
+        this.code = code == null ? null : code.getBytes(StandardCharsets.US_ASCII);
+        this.vault = vault;
+        this.withAudio = withAudio;
         this.listener = listener;
         this.mediaClock = withAudio ? new UsbMediaClock() : null;
-        this.audio = withAudio ? new UsbAudio(token, mediaClock) : null;
     }
 
     void close() {
         closed.set(true);
-        if (audio != null) audio.close();
+        UsbAudio playing = audio;
+        if (playing != null) playing.close();
         closeSocket();
     }
 
@@ -120,42 +125,41 @@ final class UsbReceiver implements Runnable {
     }
 
     private void read() {
-        try (Socket socket = new Socket()) {
-            connection = socket;
-            if (closed.get()) return;
-            socket.connect(new InetSocketAddress("127.0.0.1", PORT), 5000);
-            socket.setSoTimeout(30000);
-            socket.setTcpNoDelay(true);
-            socket.getOutputStream().write(token);
-            Arrays.fill(token, (byte) 0);
-            DataInputStream in = new DataInputStream(new BufferedInputStream(socket.getInputStream(), 65536));
-            mode = UsbVideoMode.readHello(in);
-            long nextSeq = 1;
-            long previousPts = -1;
-            while (!closed.get()) {
-                int length = in.readInt();
-                long seq = in.readLong();
-                long pts = in.readLong();
-                if (seq != nextSeq) throw new IOException("sequência de quadros inválida");
-                if (length == 0 && pts == 0) return;
-                if (length <= 0 || length > MAX_AU || pts <= previousPts) {
-                    throw new IOException("tamanho ou PTS do pacote H.264 inválido");
+        try {
+            boolean legacy = false;
+            while (true) {
+                try (Socket socket = new Socket()) {
+                    connection = socket;
+                    if (closed.get()) return;
+                    socket.connect(new InetSocketAddress("127.0.0.1", PORT), 5000);
+                    socket.setSoTimeout(5000);  // whole handshake; the stream timeout comes after it
+                    socket.setTcpNoDelay(true);
+                    DataInputStream in = new DataInputStream(new BufferedInputStream(socket.getInputStream(), 65536));
+                    Pending pending;
+                    try {
+                        pending = handshake(socket, in, legacy);
+                    } catch (UsbPairing.OldHost old) {
+                        // Only an immediate close with no byte, only while enrolling: retry once with the old code flow.
+                        if (legacy || code == null) throw old;
+                        legacy = true;
+                        continue;
+                    }
+                    socket.setSoTimeout(30000);
+                    mode = UsbVideoMode.readHello(in);
+                    pending.commit(vault);
+                    readStream(socket, in);
+                    return;
                 }
-                byte[] data = new byte[length];
-                in.readFully(data);
-                if (nextSeq == 1) socket.setSoTimeout(0);
-                metrics.received(seq);
-                packets.put(new Packet(data, seq, pts));
-                nextSeq++;
-                previousPts = pts;
             }
         } catch (IOException e) {
-            if (!closed.get()) readerFailure = "Conexão USB encerrada: "
-                    + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+            if (!closed.get()) readerFailure = e instanceof UsbPairing.Rejected ? e.getMessage()
+                    : "Conexão USB encerrada: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+        } catch (GeneralSecurityException e) {
+            if (!closed.get()) readerFailure = "Pareamento indisponível: " + e.getClass().getSimpleName();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } finally {
-            Arrays.fill(token, (byte) 0);
+            if (code != null) Arrays.fill(code, (byte) 0);
             connection = null;
             if (!closed.get()) {
                 try {
@@ -164,6 +168,65 @@ final class UsbReceiver implements Runnable {
                     Thread.currentThread().interrupt();
                 }
             }
+        }
+    }
+
+    /** The new pair is saved only after the host's HELLO proved the enrolment completed. */
+    private static final class Pending {
+        final UsbPairing.Enrolled enrolled;
+
+        Pending(UsbPairing.Enrolled enrolled) {
+            this.enrolled = enrolled;
+        }
+
+        void commit(PairingVault vault) {
+            if (enrolled == null) return;
+            if (vault != null) vault.save(enrolled.id, enrolled.key);
+            enrolled.wipe();
+        }
+    }
+
+    private Pending handshake(Socket socket, DataInputStream in, boolean legacy)
+            throws IOException, GeneralSecurityException {
+        java.io.OutputStream out = socket.getOutputStream();
+        if (legacy) {  // old host: the 8 typed digits, as before
+            out.write(code);
+            out.flush();
+            sessionToken = code.clone();
+            return new Pending(null);
+        }
+        if (code != null) {
+            byte[] previous = vault == null ? null : vault.id();
+            UsbPairing.Enrolled enrolled = UsbPairing.enroll(in, out, code,
+                    previous == null ? new byte[UsbPairing.ID] : previous, random);
+            sessionToken = enrolled.session.clone();
+            return new Pending(enrolled);
+        }
+        byte[] id = vault == null ? null : vault.id();
+        if (id == null) throw new UsbPairing.Rejected();
+        sessionToken = UsbPairing.authenticate(in, out, id, vault.keyMac(), random);
+        return new Pending(null);
+    }
+
+    private void readStream(Socket socket, DataInputStream in) throws IOException, InterruptedException {
+        long nextSeq = 1;
+        long previousPts = -1;
+        while (!closed.get()) {
+            int length = in.readInt();
+            long seq = in.readLong();
+            long pts = in.readLong();
+            if (seq != nextSeq) throw new IOException("sequência de quadros inválida");
+            if (length == 0 && pts == 0) return;
+            if (length <= 0 || length > MAX_AU || pts <= previousPts) {
+                throw new IOException("tamanho ou PTS do pacote H.264 inválido");
+            }
+            byte[] data = new byte[length];
+            in.readFully(data);
+            if (nextSeq == 1) socket.setSoTimeout(0);
+            metrics.received(seq);
+            packets.put(new Packet(data, seq, pts));
+            nextSeq++;
+            previousPts = pts;
         }
     }
 
@@ -184,9 +247,12 @@ final class UsbReceiver implements Runnable {
         format.setByteBuffer("csd-1", ByteBuffer.wrap(parameterSet(next.data, 8)));
         MediaCodecInfo decoder = pickDecoder(format, negotiated);
         listener.mode(this, negotiated);
-        if (audio != null) {
+        if (withAudio) {
+            UsbAudio playing = new UsbAudio(sessionToken, mediaClock);
+            audio = playing;
+            if (closed.get()) playing.close();
             mediaClock.start(next.pts, next.arrivalNs);
-            new Thread(audio, "usb-aac-play").start();
+            new Thread(playing, "usb-aac-play").start();
         }
         MediaCodecInfo.CodecCapabilities capabilities = decoder.getCapabilitiesForType(MIME);
         if (capabilities.isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency)) {
