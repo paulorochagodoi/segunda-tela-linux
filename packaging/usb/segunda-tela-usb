@@ -1,0 +1,113 @@
+#!/usr/bin/python3
+"""Launch one video-only USB desktop session; never adopt another host."""
+import fcntl
+import os
+from pathlib import Path
+import re
+import selectors
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+
+def error(message):
+    print(message, file=sys.stderr)
+    if shutil.which("zenity"):
+        subprocess.run(["zenity", "--error", "--title=Segunda Tela USB", "--text", message])
+
+
+def main():
+    root = Path(__file__).resolve().parents[2]
+    if sys.argv[1:] == ["--help"]:
+        print("Segunda Tela USB: EVDI 1920×1200, video only. Run without arguments to connect.")
+        return 0
+    if sys.argv[1:]:
+        error("Este launcher não recebe opções. Veja o README.")
+        return 1
+    state = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "segunda-tela-usb"
+    state.mkdir(parents=True, exist_ok=True)
+    lock = (state / "session.lock").open("w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        error("Já existe uma sessão deste launcher. Mantenha a janela atual.")
+        return 1
+    # Bind only; do not connect to a live host (that counts as an auth failure).
+    try:
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 5901))
+    except OSError:
+        error("Porta 5901 em uso. A sessão existente foi preservada.")
+        return 1
+    for command in ("adb", "zenity", "cosmic-randr"):
+        if not shutil.which(command):
+            error(f"Dependência ausente: {command}. Veja o README.")
+            return 1
+    adb = ["adb"]
+    if os.environ.get("ANDROID_SERIAL"):
+        adb += ["-s", os.environ["ANDROID_SERIAL"]]
+    host = dialog = None
+    reverse = False
+    def interrupted(_signum, _frame):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, interrupted)
+    signal.signal(signal.SIGINT, interrupted)
+    try:
+        subprocess.run(adb + ["get-state"], check=True, capture_output=True, timeout=10)
+        # --no-rebind protects an existing tunnel; never remove one we did not create.
+        subprocess.run(adb + ["reverse", "--no-rebind", "tcp:5901", "tcp:5901"],
+                       check=True, capture_output=True, timeout=10)
+        reverse = True
+        env = dict(os.environ, PYTHONPATH=str(root / "src"), PYTHONUNBUFFERED="1")
+        # stdout contains the temporary code. Keep it in a pipe, never a log.
+        with tempfile.TemporaryFile(mode="w+") as diagnostics:
+            host = subprocess.Popen(["/usr/bin/python3", "-m", "segunda_tela.usb.h264",
+                                     "--source", "evdi", "--listen"],
+                                    env=env, stdout=subprocess.PIPE, stderr=diagnostics)
+            with selectors.DefaultSelector() as selector:
+                selector.register(host.stdout, selectors.EVENT_READ)
+                if not selector.select(10):
+                    raise RuntimeError("Host não forneceu o código em 10 segundos.")
+                line = host.stdout.readline().decode("utf-8")
+            match = re.fullmatch(r"Porta USB 5901\. Código desta sessão: ([0-9]{8})\n", line)
+            if not match or host.poll() is not None:
+                raise RuntimeError("Host não iniciou corretamente.")
+            subprocess.run(adb + ["shell", "am", "start", "-W", "-n",
+                                  "br.segundatela.usb/.ViewerActivity"],
+                           check=True, capture_output=True, timeout=20)
+            dialog = subprocess.Popen(["zenity", "--info", "--title=Segunda Tela USB", "--width=420",
+                "--ok-label=Encerrar sessão", "--text",
+                f"Código de pareamento: {match[1]}\n\nNo tablet: digite o código e Conectar.\n"
+                "Deixe áudio desmarcado.\nFeche esta janela para encerrar."])
+            while host.poll() is None and dialog.poll() is None:
+                time.sleep(0.2)
+            if host.poll() is not None and host.returncode != 0:
+                diagnostics.seek(0)
+                # The host's pairing code is stdout only; diagnostics have no code.
+                print(diagnostics.read(), file=sys.stderr)
+                raise RuntimeError("Host encerrou. Verifique EVDI, VA e layout no README.")
+        return 0
+    except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
+        error(str(exc))
+        return 1
+    except KeyboardInterrupt:
+        return 130
+    finally:
+        for process in (dialog, host):
+            if process is not None and process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+        if reverse:
+            subprocess.run(adb + ["reverse", "--remove", "tcp:5901"], capture_output=True, timeout=10)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
