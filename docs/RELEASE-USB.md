@@ -8,8 +8,8 @@ instalação viva automaticamente.
 ## Notas propostas
 
 - Seleção antes da sessão por `zenity --list`, último modo pré-selecionado,
-  preferência persistente e opção **Usar o último sem perguntar**. Essa opção
-  reutiliza o último salvo indicado, não uma nova linha destacada. Confirmar
+  preferência persistente e botão **Sempre <modo salvo> (salvo), sem perguntar**,
+  que mostra e repete o modo salvo, não a linha destacada. Confirmar
   **Usar este modo** salva a seleção e volta a perguntar nas próximas vezes.
 - Preferência de dados em `$XDG_CONFIG_HOME/segunda-tela/usb.conf` (padrão
   `~/.config/segunda-tela/usb.conf`), mode e skip_prompt, validação fechada e

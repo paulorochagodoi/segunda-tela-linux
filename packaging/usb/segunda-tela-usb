@@ -20,7 +20,12 @@ sys.path.insert(0, str(ROOT / "src"))
 from segunda_tela.usb.preferences import Preferences, load_preferences, preferences_path, save_preferences
 from segunda_tela.usb.video_mode import MODES, parse_mode
 
-REUSE_LAST = "Usar o último sem perguntar"
+REUSE_LAST = "Sempre {mode} (salvo), sem perguntar"
+
+
+def reuse_last_label(mode):
+    """Label states the saved mode it repeats, not the highlighted row."""
+    return REUSE_LAST.format(mode=f"{mode.width}×{mode.height} {mode.fps} Hz")
 
 
 def choose_mode(force=False):
@@ -38,10 +43,11 @@ def choose_mode(force=False):
         "2160x1856@60": "Fold 6 — experimental; ensaio real pendente",
         "1080x928@60": "Fold 6 leve — experimental; ensaio real pendente",
     }
+    reuse_label = reuse_last_label(saved.mode)
     command = ["zenity", "--list", "--radiolist", "--title=Segunda Tela USB — Resolução",
                "--width=850", "--height=420", "--column=Selecionar", "--column=ID",
                "--column=Resolução", "--column=Observação", "--hide-column=2", "--print-column=2",
-               "--ok-label=Usar este modo", "--cancel-label=Cancelar", "--extra-button=" + REUSE_LAST,
+               "--ok-label=Usar este modo", "--cancel-label=Cancelar", "--extra-button=" + reuse_label,
                "--text=Escolha antes de iniciar. 60 Hz configurados não garantem 60 fps.\n"
                + f"Último salvo: {saved.mode}. Modos experimentais precisam de ensaio no aparelho."]
     for mode in MODES:
@@ -51,7 +57,7 @@ def choose_mode(force=False):
     value = result.stdout.strip()
     # Zenity prints the extra-button label; its exit status is configurable
     # via ZENITY_EXTRA/DIALOG_EXTRA. Match the explicit action before Cancel.
-    if value == REUSE_LAST and result.returncode >= 0:
+    if value == reuse_label and result.returncode >= 0:
         selected = Preferences(saved.mode, True)
     elif result.returncode == 1:  # Cancel/window close: no ADB or preference change.
         return None

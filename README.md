@@ -114,8 +114,9 @@ Do not install/update while using the tablet as a monitor.
    `~/.local/bin/segunda-tela-usb` from a terminal in your COSMIC session.
 3. Choose a mode in the resolution list. The last saved mode is preselected.
    **Usar este modo** saves that selection and asks again next launch.
-   **Usar o último sem perguntar** uses the last saved mode shown in the dialog
-   (not a newly highlighted row) and skips the list on later launches.
+   **Sempre <saved mode> (salvo), sem perguntar** repeats the saved mode named
+   on the button (not a newly highlighted row) and skips the list on later
+   launches.
    Cancel starts no host or ADB operation. The launcher then creates an ADB reverse tunnel for **5901**, opens the Android
    app and displays a fresh **8-digit pairing code on Linux**. Enter it in
    the tablet app, leave **audio unchecked**, and tap **Conectar**.

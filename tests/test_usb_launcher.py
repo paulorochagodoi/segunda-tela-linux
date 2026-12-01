@@ -209,6 +209,7 @@ def test_selection_last_mode_reuse_and_force_prompt(monkeypatch, tmp_path):
         index = cmd.index(str(selected))
         assert cmd[index - 1] == 'TRUE'
         assert any('experimental' in word.lower() for word in cmd)
+        assert '--extra-button=Sempre 2160×1856 60 Hz (salvo), sem perguntar' in cmd
         return SimpleNamespace(returncode=0, stdout='1280x800@60\n')
     monkeypatch.setattr(g['subprocess'], 'run', run)
     assert g['_real_choose_mode'](force=True) == g['parse_mode']('1280x800@60')
@@ -222,7 +223,7 @@ def test_extra_button_uses_saved_mode_without_prompt_next_time(monkeypatch, tmp_
     _, g, _, _ = launcher(monkeypatch, tmp_path)
     selected = g['parse_mode']('1920x1080@60')
     g['save_preferences'](g['preferences_path'](), g['Preferences'](selected))
-    monkeypatch.setattr(g['subprocess'], 'run', lambda *_, **__: SimpleNamespace(returncode=extra_status, stdout=g['REUSE_LAST']+'\n'))
+    monkeypatch.setattr(g['subprocess'], 'run', lambda *_, **__: SimpleNamespace(returncode=extra_status, stdout=g['reuse_last_label'](selected)+'\n'))
     assert g['_real_choose_mode']() == selected
     saved, _ = g['load_preferences'](g['preferences_path']())
     assert saved == g['Preferences'](selected, True)

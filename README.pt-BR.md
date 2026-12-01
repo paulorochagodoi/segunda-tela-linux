@@ -112,8 +112,9 @@ monitor.
    `~/.local/bin/segunda-tela-usb` num terminal da sessão COSMIC.
 3. Escolha o modo na lista de resoluções, com o último salvo pré-selecionado.
    **Usar este modo** salva a seleção e mostra a lista de novo na próxima vez.
-   **Usar o último sem perguntar** usa o último salvo indicado no diálogo
-   (não uma linha recém-destacada) e pula a lista nas próximas aberturas.
+   **Sempre <modo salvo> (salvo), sem perguntar** repete o modo salvo que o
+   botão mostra (não a linha recém-destacada) e pula a lista nas próximas
+   aberturas.
    Cancelar não inicia host nem operação ADB. O launcher então cria o túnel ADB reverso **5901**, abre o app Android e mostra
    um **código novo de 8 dígitos no Linux**. Digite-o no tablet, deixe
    **áudio desmarcado** e toque **Conectar**.
