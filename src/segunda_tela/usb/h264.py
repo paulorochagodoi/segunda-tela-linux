@@ -21,6 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from queue import Empty, SimpleQueue
 
+from . import pairing
 from .wayland_guard import LayoutChanged, OutputGeneration
 
 from .video_mode import DEFAULT_MODE, VideoMode, parse_mode, parse_scale
@@ -483,15 +484,25 @@ def main() -> int:
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     try:
         if args.listen:
+            codes = pairing.CodeBook(
+                lambda code: print(f"Novo código desta sessão: {code.decode('ascii')}", flush=True))
+            store = pairing.DeviceStore()
+            hello = HELLO.pack(b"STH1", *args.mode.timing)
             with socket.create_server(("127.0.0.1", PORT)) as server:
-                print(f"Porta USB {PORT}. Código desta sessão: {token.decode('ascii')}", flush=True)
+                server.settimeout(1.0)
+                print(f"Porta USB {PORT}. Código desta sessão: {codes.code.decode('ascii')}", flush=True)
                 failures = 0
                 while True:
-                    conn, _ = server.accept()
+                    codes.tick()
+                    try:
+                        conn, _ = server.accept()
+                    except socket.timeout:
+                        continue
                     with conn:
                         conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                         try:
-                            authenticate(conn, token, args.mode)
+                            auth = pairing.host_handshake(conn, codes, store, hello, read_exact, timeout=AUTH_TIMEOUT)
+                            conn.settimeout(5)
                         except (OSError, EOFError, TimeoutError, ValueError):
                             failures += 1
                             log.warning(
@@ -501,7 +512,9 @@ def main() -> int:
                             if failures >= MAX_AUTH_FAILURES:
                                 raise RuntimeError("pareamento USB encerrado após falhas de autenticação")
                             continue
-                        with optional_audio(args.audio, token, args.source, local=False) as relay:
+                        log.info("Aparelho autenticado (%s%s)", auth.kind,
+                                 f" {pairing.short_id(auth.device_id)}" if auth.device_id else "")
+                        with optional_audio(args.audio, auth.token, args.source, local=False) as relay:
                             encode(conn, args.source, frames, args.realtime, args.evdi_poll_fps, relay, mode=args.mode, scale=args.scale)
                         break
         else:

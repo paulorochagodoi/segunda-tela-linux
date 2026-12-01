@@ -1,4 +1,5 @@
 """No real ADB, display, sockets, host or dialogs: exercise launcher ownership."""
+import os
 import runpy
 from pathlib import Path
 from types import SimpleNamespace
@@ -278,3 +279,171 @@ def test_saved_pair_reuse_has_no_scale_dialog(monkeypatch, tmp_path):
     expected, _ = g['load_preferences'](g['preferences_path']())
     assert expected.skip_prompt and expected.scale_for(mode) == 1.25
     assert g['_real_choose_mode']() == mode
+
+
+def _paired_store(g, count=2):
+    store = g['DeviceStore']()
+    ids = [bytes([n + 1]) * 16 for n in range(count)]
+    for n, device in enumerate(ids):
+        store.add(device, bytes([n + 9]) * 32, now=1_700_000_000 + n)
+    return store, ids
+
+
+def _zenity(monkeypatch, g, answers):
+    seen = []
+    def run(cmd, **kwargs):
+        seen.append(cmd)
+        out, code = answers(cmd)
+        return SimpleNamespace(returncode=code, stdout=out)
+    monkeypatch.setattr(g['subprocess'], 'run', run)
+    return seen
+
+
+def test_forget_one_device_after_confirmation(monkeypatch, tmp_path):
+    main, g, _, _ = launcher(monkeypatch, tmp_path)
+    store, ids = _paired_store(g)
+    monkeypatch.setattr(g['sys'], 'argv', ['segunda-tela-usb', '--forget-devices'])
+    seen = _zenity(monkeypatch, g, lambda cmd: (ids[0].hex() + '\n', 0) if '--list' in cmd else ('', 0))
+    assert main() == 0
+    assert [d.device_id for d in store.list()] == [ids[1].hex()]
+    assert any('--question' in cmd for cmd in seen)
+    assert all(not any('key' in part for part in cmd) for cmd in seen)
+    assert not any(cmd[0] == 'adb' for cmd in seen)
+
+
+def test_forget_all_and_cancel(monkeypatch, tmp_path):
+    main, g, _, _ = launcher(monkeypatch, tmp_path)
+    store, ids = _paired_store(g)
+    monkeypatch.setattr(g['sys'], 'argv', ['segunda-tela-usb', '--forget-devices'])
+    _zenity(monkeypatch, g, lambda cmd: ('Esquecer todos\n', 1) if '--list' in cmd else ('', 1))  # declined
+    assert main() == 0 and len(store.list()) == 2
+    _zenity(monkeypatch, g, lambda cmd: ('Esquecer todos\n', 1) if '--list' in cmd else ('', 0))
+    assert main() == 0 and store.list() == []
+
+
+def test_forget_with_no_devices_only_informs(monkeypatch, tmp_path):
+    main, g, _, _ = launcher(monkeypatch, tmp_path)
+    monkeypatch.setattr(g['sys'], 'argv', ['segunda-tela-usb', '--forget-devices'])
+    seen = _zenity(monkeypatch, g, lambda cmd: ('', 0))
+    assert main() == 0 and len(seen) == 1 and '--info' in seen[0]
+
+
+def test_dialog_follows_code_rotation_without_putting_code_in_argv(monkeypatch, tmp_path):
+    main, g, calls, _ = launcher(monkeypatch, tmp_path)
+    _paired_store(g, 1)
+    host = Mock(returncode=None)
+    host.poll.return_value = None
+    lines = iter([b'Porta USB 5901. C\xc3\xb3digo desta sess\xc3\xa3o: 01234567\n',
+                  b'Novo c\xc3\xb3digo desta sess\xc3\xa3o: 76543210\n'])
+    host.stdout.readline.side_effect = lambda: next(lines, b'')
+    first, second = Mock(), Mock()
+    first.poll.return_value = None
+    second.poll.return_value = 0  # operator closes the refreshed dialog
+    dialogs = [first, second]
+    processes = []
+    def popen(args, **kwargs):
+        processes.append(args)
+        return host if len(processes) == 1 else dialogs.pop(0)
+    monkeypatch.setattr(g['subprocess'], 'Popen', popen)
+    selector = Mock()
+    selector.__enter__ = Mock(return_value=selector)
+    selector.__exit__ = Mock(return_value=False)
+    selector.select.return_value = [True]
+    monkeypatch.setattr(g['selectors'], 'DefaultSelector', lambda: selector)
+    assert main() == 0
+    first.terminate.assert_called_once()
+    assert '01234567' in first.stdin.write.call_args.args[0] and '76543210' in second.stdin.write.call_args.args[0]
+    assert '1 aparelho(s) pareado(s)' in second.stdin.write.call_args.args[0]
+    assert all('01234567' not in a and '76543210' not in a for cmd in processes for a in cmd)
+
+
+def _bundle(tmp_path, name, revision):
+    import shutil
+    bundle = tmp_path / name
+    (bundle / 'packaging/usb').mkdir(parents=True)
+    for file in ('install.py', 'segunda-tela-usb'):
+        shutil.copy2(ROOT / 'packaging/usb' / file, bundle / 'packaging/usb' / file)
+    (bundle / 'SOURCE_COMMIT').write_text(revision + '\n')
+    return bundle
+
+
+def _install(bundle):
+    runpy.run_path(str(bundle / 'packaging/usb/install.py'), run_name='__main__')
+
+
+def _home(monkeypatch, tmp_path):
+    home = tmp_path / 'home'
+    monkeypatch.setenv('HOME', str(home))
+    monkeypatch.setenv('XDG_DATA_HOME', str(home / '.local/share'))
+    return home, home / '.local/bin/segunda-tela-usb', home / '.local/share/applications/segunda-tela-usb.desktop'
+
+
+def test_installer_upgrades_its_own_shortcut_and_keeps_old_revision(monkeypatch, tmp_path):
+    home, binary, desktop = _home(monkeypatch, tmp_path)
+    _install(_bundle(tmp_path, 'a', 'a' * 40))
+    first = binary.resolve()
+    _install(_bundle(tmp_path, 'b', 'b' * 40))
+    assert binary.resolve() != first and 'b' * 40 in str(binary.resolve())
+    assert first.is_file()  # rollback target stays installed
+    entry = desktop.read_text()
+    assert 'Name=Esquecer aparelhos' in entry and 'X-SegundaTela-Installer=usb' in entry
+    assert f'Exec="{binary}" --forget-devices' in entry
+    assert not list(binary.parent.glob('.*.new')) and not list(desktop.parent.glob('.*.new'))
+
+
+def test_installer_upgrades_the_first_release_shortcut_without_marker(monkeypatch, tmp_path):
+    home, binary, desktop = _home(monkeypatch, tmp_path)
+    old = _bundle(tmp_path, 'old', 'c' * 40)
+    _install(old)
+    # The v0.5.0 entry had no marker or forget action.
+    desktop.write_text('[Desktop Entry]\nType=Application\nName=Segunda Tela USB\n'
+                       'Comment=Monitor USB estendido, só imagem\n'
+                       f'Exec="{binary}"\nIcon=video-display\nTerminal=false\nCategories=Utility;\nActions=ChooseMode;\n'
+                       '\n[Desktop Action ChooseMode]\nName=Escolher resolução\n'
+                       f'Exec="{binary}" --choose-mode\n')
+    _install(_bundle(tmp_path, 'new', 'd' * 40))
+    assert 'd' * 40 in str(binary.resolve()) and 'ForgetDevices' in desktop.read_text()
+
+
+@pytest.mark.parametrize('foreign', ['binary_elsewhere', 'binary_file', 'desktop_other', 'desktop_symlink', 'binary_in_wrong_dir'])
+def test_installer_never_replaces_a_foreign_shortcut(monkeypatch, tmp_path, foreign):
+    home, binary, desktop = _home(monkeypatch, tmp_path)
+    binary.parent.mkdir(parents=True)
+    desktop.parent.mkdir(parents=True)
+    other = tmp_path / 'other-launcher'
+    other.write_text('mine')
+    data = home / '.local/share/segunda-tela-usb'
+    if foreign == 'binary_elsewhere':
+        binary.symlink_to(other)
+    elif foreign == 'binary_file':
+        binary.write_text('custom')
+    elif foreign == 'binary_in_wrong_dir':  # right name, but not a 40-hex revision directory of ours
+        fake = data / 'not-a-revision/packaging/usb'
+        fake.mkdir(parents=True)
+        (fake / 'segunda-tela-usb').write_text('x')
+        binary.symlink_to(fake / 'segunda-tela-usb')
+    elif foreign == 'desktop_other':
+        desktop.write_text('[Desktop Entry]\nName=Meu atalho\nExec=/bin/true\n')
+    else:
+        desktop.symlink_to(other)
+    before = (os.readlink(binary) if binary.is_symlink() else binary.read_text() if binary.exists() else None,
+              os.readlink(desktop) if desktop.is_symlink() else desktop.read_text() if desktop.exists() else None)
+    with pytest.raises(SystemExit, match='Atalho já existe'):
+        _install(_bundle(tmp_path, 'n', 'e' * 40))
+    after = (os.readlink(binary) if binary.is_symlink() else binary.read_text() if binary.exists() else None,
+             os.readlink(desktop) if desktop.is_symlink() else desktop.read_text() if desktop.exists() else None)
+    assert before == after
+    assert not (data / ('e' * 40)).exists()  # refused before copying anything
+
+
+@pytest.mark.parametrize('marked', [False, True])
+def test_installer_keeps_a_user_edited_desktop_entry(monkeypatch, tmp_path, marked):
+    home, binary, desktop = _home(monkeypatch, tmp_path)
+    _install(_bundle(tmp_path, 'a', 'a' * 40))
+    text = desktop.read_text().replace('Icon=video-display', 'Icon=meu-icone')
+    if not marked:
+        text = text.replace('X-SegundaTela-Installer=usb\n', '')
+    desktop.write_text(text)
+    with pytest.raises(SystemExit, match='Atalho já existe'):
+        _install(_bundle(tmp_path, 'b', 'b' * 40))
+    assert desktop.read_text() == text and 'a' * 40 in str(binary.resolve())

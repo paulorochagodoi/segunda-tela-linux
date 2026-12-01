@@ -191,6 +191,24 @@ Fold resizing/rotation refits the image; if Android destroys the video Surface,
 the app closes cleanly and asks to reconnect. Folding/unfolding and decoder
 support still need testing on the actual Fold. COSMIC HiDPI scaling is selected after the resolution (100/125/150/200%) and remembered separately for each mode.
 
+### Remembered pairing
+
+Type the 8-digit code only the first time each device connects. The host then
+stores a 256-bit key per device in `~/.config/segunda-tela/devices/` (mode
+0600) and the app keeps its copy in the Android Keystore. Later sessions prove
+knowledge of the key by challenge-response; the key itself never crosses the
+cable and never appears in logs or arguments. Leave the code field empty to use
+the stored key; type a code to pair again. The code is single use, expires after
+5 minutes and is replaced after 3 wrong attempts (the dialog follows).
+
+Forget devices from the shortcut action **Esquecer aparelhos** or with
+`~/.local/bin/segunda-tela-usb --forget-devices` (list with pairing date and
+last use; one or all), and **Esquecer este computador** in the app. An old APK
+or host falls back to the code flow. Limits: one pairing slot per device;
+anyone who can read the loopback while a device is being paired, or who runs as
+your Linux user, is outside the threat model. Details and wire format:
+[docs/USB-PAIRING.md](docs/USB-PAIRING.md). Needs APK `0.5` (5).
+
 ## Limits and troubleshooting
 
 - **60 Hz is a configured mode**, not proof of delivered/displayed fps.
