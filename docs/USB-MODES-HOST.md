@@ -55,3 +55,39 @@ Seleção no launcher/preferência é a etapa C; não há troca de modo ao vivo.
 CVT-RB dos modos Fold foi verificado em memória (EDID/checksum/DTD), mas ainda
 não foi aplicado em COSMIC/EVDI real. Escala HiDPI e capacidade dos aparelhos
 precisam de ensaio autorizado.
+
+## Isolamento da medição e ajuste de memória
+
+A rota inicial a ~33–34/s nos modos grandes não era um teto fixo do encoder.
+O baseline 1200p entregou 1800 AUs a59,99/s. Com fonte estática e NV12 em
+VAMemory, os dois modos grandes entregaram1800 a59,97/s; com bola+VAMemory
+sem fila ficaram36,20/36,46. Desacoplando a bola com uma fila limitada a2
+buffers, ambos chegaram59,97/s (janelas completas próximas de60).
+
+O pipeline agora preserva `video/x-raw(memory:VAMemory),format=NV12` após
+`vapostproc`. A conversão já passava por VA, mas a negociação anterior pedia
+NV12 em memória de sistema. A nova feature mantém a saída como superfície
+VA até o encoder, sem exigir esse retorno intermediário à memória de sistema.
+Isso não declara toda a captura como zero-copy; EVDI continua entregando RGBx
+na CPU. Veja a [documentação primária do vapostproc](https://gstreamer.freedesktop.org/documentation/va/vapostproc.html).
+
+A fila adicional só existe no sintético: a geração da bola no mesmo thread
+do processamento serializava seus custos. EVDI já possui feeder próprio e
+appsrc limitado; não se adiciona outra fila/latência a esse caminho.
+
+Para reproduzir os controles do experimento com o script atual:
+
+```sh
+/usr/bin/python3 scripts/measure-usb-synthetic.py --mode 2560x1600@60 --pattern ball --memory system --serial --output /caminho/antes
+/usr/bin/python3 scripts/measure-usb-synthetic.py --mode 2560x1600@60 --pattern solid-color --memory va --serial --output /caminho/estatico
+/usr/bin/python3 scripts/measure-usb-synthetic.py --mode 2560x1600@60 --output /caminho/host-atual
+```
+
+O padrão de `--memory` é `host`; `--serial` remove a fila somente no experimento,
+e `--queue` a força sem duplicá-la. CPU usa diferença de RUSAGE_CHILDREN para
+não incluir filhos anteriores eventualmente herdados pelo processo medidor.
+GPU continua sendo ocupação global compartilhada. Os modos grandes são
+viáveis a~60/s nessa rota sintética otimizada, mas permanecem experimentais
+para uso real: captura EVDI, guard de layout, USB e decoder/painel Android não
+foram medidos. Não se promete60fps apresentados nem se fixa teto de33/s na
+rota real com base no ensaio antigo.

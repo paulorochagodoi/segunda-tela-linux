@@ -164,3 +164,14 @@ def test_only_high_40_to_41_can_be_promoted_before_wire(mode):
         h264.wire_parameter_sets(au(52), mode, required=True)
     with pytest.raises(ValueError, match='SPS precisa'):
         h264.wire_parameter_sets(au(40, profile=66), mode, required=True)
+
+
+@pytest.mark.parametrize('mode', MODES)
+def test_va_memory_and_only_synthetic_source_needs_extra_queue(mode):
+    synthetic = h264.pipeline_description('synthetic', 60, True, mode)
+    evdi = h264.pipeline_description('evdi', 0, False, mode)
+    for pipeline in (synthetic, evdi):
+        assert 'vapostproc ! video/x-raw(memory:VAMemory),format=NV12 ! vah264enc' in pipeline
+    assert synthetic.count('queue max-size-buffers=2 max-size-bytes=0 max-size-time=0') == 1
+    assert 'queue max-size-buffers' not in evdi
+    assert 'appsrc name=capture' in evdi and 'max-buffers=2 max-bytes=0' in evdi

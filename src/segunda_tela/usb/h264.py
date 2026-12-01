@@ -86,9 +86,13 @@ def pipeline_description(source: str, frames: int, realtime: bool, mode: VideoMo
         )
     else:
         capture = f"videotestsrc pattern=ball num-buffers={frames} is-live={str(realtime).lower()}"
+    # EVDI already has a producer thread and a bounded appsrc queue. The
+    # test source needs its own boundary so CPU pattern generation can
+    # overlap VPP/encode instead of serialising their per-frame costs.
+    boundary = "" if source == "evdi" else "queue max-size-buffers=2 max-size-bytes=0 max-size-time=0 ! "
     return (
         f"{capture} ! video/x-raw,format=RGBx,width={mode.width},height={mode.height},framerate={mode.fps}/1 ! "
-        "vapostproc ! video/x-raw,format=NV12 ! "
+        f"{boundary}vapostproc ! video/x-raw(memory:VAMemory),format=NV12 ! "
         f"vah264enc qos=false rate-control=cbr target-usage=7 key-int-max={mode.fps} "
         "b-frames=0 ref-frames=1 bitrate=14000 ! "
         "h264parse config-interval=-1 ! "
