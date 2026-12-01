@@ -134,9 +134,13 @@ pair by answering `00` or a bad MAC.
   The session dialog shows how many devices are paired.
 - **Android:** button "Esquecer este computador" deletes the Keystore alias and
   the stored id.
-- Upgrading an existing launcher shortcut does not add the "Esquecer aparelhos"
-  action automatically (the installer never overwrites a shortcut);
-  `segunda-tela-usb --forget-devices` works from any shell.
+- The installer upgrades the shortcut **it installed itself** (the symlink must
+  point into `~/.local/share/segunda-tela-usb/<40-hex revision>/`, and the
+  desktop entry must carry `X-SegundaTela-Installer=usb` or be the exact entry
+  of the first release), so "Esquecer aparelhos" shows up in the user's
+  shortcut. The swap is atomic, older revisions stay installed for rollback, and
+  any launcher or entry it did not create is refused before a single file is
+  copied.
 
 ## Shared test vectors
 

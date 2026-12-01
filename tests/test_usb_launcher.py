@@ -1,4 +1,5 @@
 """No real ADB, display, sockets, host or dialogs: exercise launcher ownership."""
+import os
 import runpy
 from pathlib import Path
 from types import SimpleNamespace
@@ -354,3 +355,80 @@ def test_dialog_follows_code_rotation_without_putting_code_in_argv(monkeypatch, 
     assert '01234567' in first.stdin.write.call_args.args[0] and '76543210' in second.stdin.write.call_args.args[0]
     assert '1 aparelho(s) pareado(s)' in second.stdin.write.call_args.args[0]
     assert all('01234567' not in a and '76543210' not in a for cmd in processes for a in cmd)
+
+
+def _bundle(tmp_path, name, revision):
+    import shutil
+    bundle = tmp_path / name
+    (bundle / 'packaging/usb').mkdir(parents=True)
+    for file in ('install.py', 'segunda-tela-usb'):
+        shutil.copy2(ROOT / 'packaging/usb' / file, bundle / 'packaging/usb' / file)
+    (bundle / 'SOURCE_COMMIT').write_text(revision + '\n')
+    return bundle
+
+
+def _install(bundle):
+    runpy.run_path(str(bundle / 'packaging/usb/install.py'), run_name='__main__')
+
+
+def _home(monkeypatch, tmp_path):
+    home = tmp_path / 'home'
+    monkeypatch.setenv('HOME', str(home))
+    monkeypatch.setenv('XDG_DATA_HOME', str(home / '.local/share'))
+    return home, home / '.local/bin/segunda-tela-usb', home / '.local/share/applications/segunda-tela-usb.desktop'
+
+
+def test_installer_upgrades_its_own_shortcut_and_keeps_old_revision(monkeypatch, tmp_path):
+    home, binary, desktop = _home(monkeypatch, tmp_path)
+    _install(_bundle(tmp_path, 'a', 'a' * 40))
+    first = binary.resolve()
+    _install(_bundle(tmp_path, 'b', 'b' * 40))
+    assert binary.resolve() != first and 'b' * 40 in str(binary.resolve())
+    assert first.is_file()  # rollback target stays installed
+    entry = desktop.read_text()
+    assert 'Name=Esquecer aparelhos' in entry and 'X-SegundaTela-Installer=usb' in entry
+    assert f'Exec="{binary}" --forget-devices' in entry
+    assert not list(binary.parent.glob('.*.new')) and not list(desktop.parent.glob('.*.new'))
+
+
+def test_installer_upgrades_the_first_release_shortcut_without_marker(monkeypatch, tmp_path):
+    home, binary, desktop = _home(monkeypatch, tmp_path)
+    old = _bundle(tmp_path, 'old', 'c' * 40)
+    _install(old)
+    # The v0.5.0 entry had no marker or forget action.
+    desktop.write_text('[Desktop Entry]\nType=Application\nName=Segunda Tela USB\n'
+                       'Comment=Monitor USB estendido, só imagem\n'
+                       f'Exec="{binary}"\nIcon=video-display\nActions=ChooseMode;\n')
+    _install(_bundle(tmp_path, 'new', 'd' * 40))
+    assert 'd' * 40 in str(binary.resolve()) and 'ForgetDevices' in desktop.read_text()
+
+
+@pytest.mark.parametrize('foreign', ['binary_elsewhere', 'binary_file', 'desktop_other', 'desktop_symlink', 'binary_in_wrong_dir'])
+def test_installer_never_replaces_a_foreign_shortcut(monkeypatch, tmp_path, foreign):
+    home, binary, desktop = _home(monkeypatch, tmp_path)
+    binary.parent.mkdir(parents=True)
+    desktop.parent.mkdir(parents=True)
+    other = tmp_path / 'other-launcher'
+    other.write_text('mine')
+    data = home / '.local/share/segunda-tela-usb'
+    if foreign == 'binary_elsewhere':
+        binary.symlink_to(other)
+    elif foreign == 'binary_file':
+        binary.write_text('custom')
+    elif foreign == 'binary_in_wrong_dir':  # right name, but not a 40-hex revision directory of ours
+        fake = data / 'not-a-revision/packaging/usb'
+        fake.mkdir(parents=True)
+        (fake / 'segunda-tela-usb').write_text('x')
+        binary.symlink_to(fake / 'segunda-tela-usb')
+    elif foreign == 'desktop_other':
+        desktop.write_text('[Desktop Entry]\nName=Meu atalho\nExec=/bin/true\n')
+    else:
+        desktop.symlink_to(other)
+    before = (os.readlink(binary) if binary.is_symlink() else binary.read_text() if binary.exists() else None,
+              os.readlink(desktop) if desktop.is_symlink() else desktop.read_text() if desktop.exists() else None)
+    with pytest.raises(SystemExit, match='Atalho já existe'):
+        _install(_bundle(tmp_path, 'n', 'e' * 40))
+    after = (os.readlink(binary) if binary.is_symlink() else binary.read_text() if binary.exists() else None,
+             os.readlink(desktop) if desktop.is_symlink() else desktop.read_text() if desktop.exists() else None)
+    assert before == after
+    assert not (data / ('e' * 40)).exists()  # refused before copying anything
