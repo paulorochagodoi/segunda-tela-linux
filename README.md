@@ -99,7 +99,7 @@ chosen source if Android asks), or, after USB debugging authorization:
 adb install -r segunda-tela-usb-android-debug.apk
 ```
 
-The candidate is a **debug-signed APK**, versionName `0.1`, versionCode `1`,
+The candidate is a **debug-signed APK**, versionName `0.2`, versionCode `2`,
 package `br.segundatela.usb`, with no native ABI-specific libraries. There is
 no production signing/update channel yet. If Android rejects an update with
 a different signing certificate, keep the current installation until you
@@ -181,8 +181,8 @@ Confirm **Usar este modo** to re-enable the list next time. Cancel leaves the
 saved preference unchanged. An existing active session/occupied port is refused
 before selection, so configuration is not changed during live use. End the old
 session deliberately before changing modes. Install the matching multi-mode APK
-when coordinating an upgrade: the older APK rejects non-1200p HELLOs, even
-though both builds currently display version `0.1`.
+when coordinating an upgrade: the older APK (version `0.1`) rejects non-1200p
+HELLOs; the multi-mode APK is version `0.2`.
 
 Fold resizing/rotation refits the image; if Android destroys the video Surface,
 the app closes cleanly and asks to reconnect. Folding/unfolding and decoder

@@ -57,18 +57,17 @@ pendentes. Não trocar host/atalho/symlink/APK em uso para preparar o release.
 ## Artefatos e origem
 
 - Linux: `segunda-tela-usb-linux-<12 dígitos SHA>.tar.gz`, contém SOURCE_COMMIT.
-- APK distribuído como `segunda-tela-usb-android-debug.apk`: mesmo arquivo
-  canônico registrado da etapa A (`segunda-tela-usb-modes-A-debug.apk`),
-  SHA256 `aeb6a4e19991625cd97679f200ae2266ceffbb592dfa4d494b86286f062a5bc9`,
-  build fonte `7be70b464b8ad4c4c008a9ffa0d854843191d41d`.
-- `SHA256SUMS` e `BUILD-INFO.txt` registram separadamente commit Linux e origem
-  do APK, árvore Git Android idêntica e comandos/evidências. Não afirmar que o
-  APK foi reconstruído no commit Linux novo. Se a árvore Android mudar,
+- APK distribuído como `segunda-tela-usb-android-debug.apk`, gerado na etapa C
+  após subir a versão (substitui o `aeb6a4e1…` da etapa A, que era 0.1/1),
+  SHA256 `7f48462d448f6e83abae68fbfb23e43f1ea9e0692914fecca535bcc69740d459`.
+  O código Android é o da etapa A; só `versionName`/`versionCode` mudaram.
+- `SHA256SUMS` e `BUILD-INFO.txt` registram o commit de origem do tar.gz e do
+  APK, a árvore Git Android e os comandos/evidências. Se a árvore Android mudar,
   reconstruir/revisar e registrar outro hash antes de publicar.
-- APK debug, versionName 0.1/versionCode 1, pacote `br.segundatela.usb`, Android 11+,
+- APK debug, versionName 0.2/versionCode 2, pacote `br.segundatela.usb`, Android 11+,
   sem ABI nativa. Certificado SHA256
   `bfc088d36ebd0f5a3bdf86ed6d0aec15b87001c7fa962a222742ce4d1d88791b`.
-  Sem assinatura/canal de produção. A versão 0.1 sozinha não identifica os modos.
+  Sem assinatura/canal de produção. O APK antigo de 1200p fixo é a versão 0.1.
 
 Manter o APK registrado, mesmo se outro build da mesma árvore gerar ZIP
 byte-diferente. Publicar hash do arquivo efetivamente distribuído; não incluir
