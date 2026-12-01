@@ -16,6 +16,10 @@ difira da origem dos artefatos sem reconstruí-los e atualizar seus hashes.
 - Monitor estendido fixo 1920×1200, 60 Hz configurados, imagem 16:10, pareamento
   de 8 dígitos e tela cheia. Uso prolongado relatado por Paulo no Tab S10 FE;
   não constitui medição de fps sustentados.
+- Reinício imediato após encerrar não confunde TIME_WAIT com host ativo;
+  o probe reutiliza endereço, mas continua recusando LISTEN existente. Atalho
+  trata escapes de caminhos especiais; código passa ao Zenity por stdin,
+  sem aparecer no argv.
 - Só imagem no fluxo principal. Áudio, VNC e Miracast seguem experimentais.
   Seleção de resolução continua futura (#4).
 

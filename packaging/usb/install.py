@@ -26,7 +26,10 @@ def main():
     binary.parent.mkdir(parents=True, exist_ok=True)
     binary.symlink_to(target / "packaging/usb/segunda-tela-usb")
     desktop.parent.mkdir(parents=True, exist_ok=True)
+    # Exec has two decoding layers: Desktop Entry strings, then quoted
+    # command arguments. A literal backslash therefore needs four in the file.
     executable = str(binary).replace("\\", "\\\\").replace('"', '\\"').replace("`", "\\`").replace("$", "\\$").replace("%", "%%")
+    executable = executable.replace("\\", "\\\\")
     desktop.write_text('[Desktop Entry]\nType=Application\nName=Segunda Tela USB\n'
                        'Comment=Monitor USB estendido, só imagem\n'
                        f'Exec="{executable}"\nIcon=video-display\nTerminal=false\nCategories=Utility;\n')

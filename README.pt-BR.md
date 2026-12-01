@@ -124,7 +124,8 @@ não reconecta nem derruba host existente. Se um túnel ADB órfão bloquear o
 início, encerre primeiro a sessão anterior; só quando nenhuma sessão o usar,
 rode `adb reverse --remove tcp:5901` e abra novamente. No terminal, erros e
 diagnósticos vão para stderr; o launcher não grava o código em logs.
-Não compartilhe códigos nem os inclua em relatórios.
+A janela recebe o código por um pipe privado em stdin, sem colocá-lo nos
+argumentos do Zenity. Não compartilhe códigos nem os inclua em relatórios.
 
 ## Limitações e diagnóstico
 

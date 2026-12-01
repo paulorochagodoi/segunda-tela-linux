@@ -125,7 +125,8 @@ port. It does not reconnect or stop another live host. If a stale ADB tunnel
 blocks a new start, close the old session first; only when no session uses it,
 remove it with `adb reverse --remove tcp:5901` and relaunch. In a terminal,
 launcher errors and host diagnostics go to stderr; pairing codes are not
-persisted in launcher logs. Do not share codes or capture them in reports.
+persisted in launcher logs or passed as Zenity command-line arguments; the
+code window reads a private stdin pipe. Do not share codes or capture them in reports.
 
 ## Limits and troubleshooting
 

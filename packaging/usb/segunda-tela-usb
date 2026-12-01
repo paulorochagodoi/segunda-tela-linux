@@ -39,6 +39,9 @@ def main():
     # Bind only; do not connect to a live host (that counts as an auth failure).
     try:
         with socket.socket() as probe:
+            # Match socket.create_server: permit a closed host's TIME_WAIT,
+            # while still refusing an active LISTEN socket on this address.
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             probe.bind(("127.0.0.1", 5901))
     except OSError:
         error("Porta 5901 em uso. A sessão existente foi preservada.")
@@ -79,10 +82,15 @@ def main():
             subprocess.run(adb + ["shell", "am", "start", "-W", "-n",
                                   "br.segundatela.usb/.ViewerActivity"],
                            check=True, capture_output=True, timeout=20)
-            dialog = subprocess.Popen(["zenity", "--info", "--title=Segunda Tela USB", "--width=420",
-                "--ok-label=Encerrar sessão", "--text",
+            # Read text through a private pipe: the pairing code must not
+            # appear in command-line arguments visible through /proc.
+            dialog = subprocess.Popen(["zenity", "--text-info", "--title=Segunda Tela USB", "--width=420",
+                "--height=280", "--ok-label=Encerrar sessão", "--filename=/dev/stdin"],
+                stdin=subprocess.PIPE, text=True)
+            dialog.stdin.write(
                 f"Código de pareamento: {match[1]}\n\nNo tablet: digite o código e Conectar.\n"
-                "Deixe áudio desmarcado.\nFeche esta janela para encerrar."])
+                "Deixe áudio desmarcado.\nFeche esta janela para encerrar.\n")
+            dialog.stdin.close()
             while host.poll() is None and dialog.poll() is None:
                 time.sleep(0.2)
             if host.poll() is not None and host.returncode != 0:

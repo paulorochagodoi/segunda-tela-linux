@@ -71,6 +71,11 @@ def test_cleanup_only_own_processes_and_tunnel(monkeypatch, tmp_path, host_failu
     assert any('--remove' in cmd for cmd in calls)
     assert '--source' in processes[0] and 'evdi' in processes[0]
     assert '--audio' not in processes[0]
+    assert all('01234567' not in arg for cmd in processes for arg in cmd)
+    if not host_failure:
+        assert '--text-info' in processes[1] and '--filename=/dev/stdin' in processes[1]
+        assert '01234567' in dialog.stdin.write.call_args.args[0]
+        dialog.stdin.close.assert_called_once()
     if not host_failure:
         host.terminate.assert_called_once()
         dialog.terminate.assert_not_called()
@@ -126,3 +131,45 @@ def test_existing_custom_launcher_is_not_overwritten(monkeypatch, tmp_path):
         runpy.run_path(str(bundle / 'packaging/usb/install.py'), run_name='__main__')
     assert binary.read_text() == 'custom launcher'
     assert not (home / '.local/share/segunda-tela-usb').exists()
+
+
+@pytest.mark.parametrize('active_listener', [False, True])
+def test_probe_reuses_time_wait_but_refuses_active_listener(monkeypatch, tmp_path, active_listener):
+    main, g, calls, probe = launcher(monkeypatch, tmp_path)
+    def bind(_address):
+        probe.setsockopt.assert_called_once_with(g['socket'].SOL_SOCKET, g['socket'].SO_REUSEADDR, 1)
+        if active_listener:
+            raise OSError('LISTEN socket still owns port')
+        # Model a TIME_WAIT bind: it succeeds only with the reuse option above.
+    probe.bind.side_effect = bind
+    original = g['subprocess'].run
+    def run(cmd, **kwargs):
+        if cmd[0] == 'adb':
+            calls.append(cmd)
+            raise g['subprocess'].CalledProcessError(1, cmd)
+        return original(cmd, **kwargs)
+    monkeypatch.setattr(g['subprocess'], 'run', run)
+    assert main() == 1
+    assert any('get-state' in cmd for cmd in calls) is not active_listener
+    assert not any('--remove' in cmd for cmd in calls)
+
+
+def test_desktop_exec_decodes_special_characters(monkeypatch, tmp_path):
+    import shutil
+    gi = pytest.importorskip('gi')
+    from gi.repository import GLib
+    bundle = tmp_path / 'bundle'
+    (bundle / 'packaging/usb').mkdir(parents=True)
+    shutil.copy2(ROOT / 'packaging/usb/install.py', bundle / 'packaging/usb/install.py')
+    (bundle / 'SOURCE_COMMIT').write_text('c' * 40 + '\n')
+    home = tmp_path / 'home \\ backslash " quote $ ` %'
+    monkeypatch.setenv('HOME', str(home))
+    monkeypatch.setenv('XDG_DATA_HOME', str(home / 'custom data'))
+    runpy.run_path(str(bundle / 'packaging/usb/install.py'), run_name='__main__')
+    keyfile = GLib.KeyFile()
+    entry = (home / 'custom data/applications/segunda-tela-usb.desktop').read_text()
+    keyfile.load_from_data(entry, len(entry.encode()), GLib.KeyFileFlags.NONE)
+    # Desktop Entry string decoding, then Exec field-code/quoted-argument decoding.
+    executable = keyfile.get_string('Desktop Entry', 'Exec').replace('%%', '%')
+    ok, argv = GLib.shell_parse_argv(executable)
+    assert ok and argv == [str(home / '.local/bin/segunda-tela-usb')]
