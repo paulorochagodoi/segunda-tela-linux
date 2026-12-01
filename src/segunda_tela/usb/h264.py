@@ -23,7 +23,7 @@ from queue import Empty, SimpleQueue
 
 from .wayland_guard import LayoutChanged, OutputGeneration
 
-from .video_mode import DEFAULT_MODE, VideoMode, parse_mode
+from .video_mode import DEFAULT_MODE, VideoMode, parse_mode, parse_scale
 
 PORT = 5901
 
@@ -151,7 +151,7 @@ def owns_connector(connector: Path, edid: bytes) -> bool:
         return False
 
 
-def extended_output(connector: Path, edid: bytes, layout) -> bool:
+def extended_output(connector: Path, edid: bytes, layout, *, scale: float = 1.0) -> bool:
     from ..display.randr import evdi_status
 
     name = connector.name.split("-", 1)[1]
@@ -160,43 +160,43 @@ def extended_output(connector: Path, edid: bytes, layout) -> bool:
     return (
         owns_connector(connector, edid)
         and len(matches) == 1
+        and matches[0].scale == scale
         and len(enabled) >= 2
         and all(out.position is not None and out.logical_size for out in enabled)
         and evdi_status(layout, {name}).ok
     )
 
 
-def query_extended_output(connector: Path, edid: bytes) -> bool:
+def query_extended_output(connector: Path, edid: bytes, *, scale: float = 1.0) -> bool:
     from ..display.randr import query_layout
 
     layout = query_layout(timeout=0.15)
-    return layout.tool == "cosmic-randr" and extended_output(connector, edid, layout)
+    return layout.tool == "cosmic-randr" and extended_output(connector, edid, layout, scale=scale)
 
 
-def force_evdi_desktop_mode(connector_name: str, mode: VideoMode = DEFAULT_MODE) -> None:
-    """Ask COSMIC for the selected mode extended to the right of eDP."""
+def force_evdi_desktop_mode(connector_name: str, mode: VideoMode = DEFAULT_MODE, *, scale: float = 1.0) -> None:
+    """Set only this session's EVDI output, at the selected scale beside the existing panel."""
     from ..display.randr import query_layout
 
     layout = query_layout(timeout=0.2)
     panel = next((out for out in layout.outputs if out.name.startswith("eDP")), None)
-    origin_x = panel.width if panel is not None and panel.width else mode.width
-    if panel is not None:
-        subprocess.run(
-            ["cosmic-randr", "position", panel.name, "0", "0"],
-            check=False, capture_output=True, timeout=3,
-        )
+    origin_x = mode.width
+    origin_y = 0
+    if panel is not None and panel.position is not None and panel.logical_size:
+        origin_x = panel.x + panel.logical_size[0]
+        origin_y = panel.y
     subprocess.run(
-        ["cosmic-randr", "mode", connector_name, str(mode.width), str(mode.height), "--refresh", str(mode.fps)],
+        ["cosmic-randr", "mode", connector_name, str(mode.width), str(mode.height), "--refresh", str(mode.fps), "--scale", str(scale)],
         check=False, capture_output=True, timeout=3,
     )
     subprocess.run(
-        ["cosmic-randr", "position", connector_name, str(origin_x), "0"],
+        ["cosmic-randr", "position", connector_name, str(origin_x), str(origin_y)],
         check=False, capture_output=True, timeout=3,
     )
 
 
 def wait_for_extended_mode(monitor, sock, drm: Path = Path("/sys/class/drm"),
-                           *, mode: VideoMode = DEFAULT_MODE) -> Path:
+                           *, mode: VideoMode = DEFAULT_MODE, scale: float = 1.0) -> Path:
     if monitor.card is None:
         raise RuntimeError("o dispositivo EVDI aberto não pôde ser identificado pelo índice DRM")
     deadline = time.monotonic() + 20
@@ -209,12 +209,12 @@ def wait_for_extended_mode(monitor, sock, drm: Path = Path("/sys/class/drm"),
         ]
         if len(matches) == 1:
             name = matches[0].name.split("-", 1)[1]
-            ready = mode_matches(monitor.mode, mode) and query_extended_output(matches[0], monitor.edid)
+            ready = mode_matches(monitor.mode, mode) and query_extended_output(matches[0], monitor.edid, scale=scale)
             if ready:
                 return matches[0]
             now = time.monotonic()
             if now - last_nudge >= 1.0:
-                force_evdi_desktop_mode(name, mode)
+                force_evdi_desktop_mode(name, mode, scale=scale)
                 last_nudge = now
         if time.monotonic() >= deadline:
             raise RuntimeError(f"ative a saída EVDI desta sessão como estendida em {mode}")
@@ -237,7 +237,8 @@ def create_evdi_display(mode: VideoMode):
 
 
 def encode(sock, source: str, frames: int, realtime: bool, evdi_poll_fps: int = 60,
-           audio=None, *, mode: VideoMode = DEFAULT_MODE) -> None:
+           audio=None, *, mode: VideoMode = DEFAULT_MODE, scale: float | None = None) -> None:
+    scale = mode.default_scale if scale is None else scale
     import gi
 
     gi.require_version("Gst", "1.0")
@@ -265,11 +266,11 @@ def encode(sock, source: str, frames: int, realtime: bool, evdi_poll_fps: int = 
         require_receiver(sock)
         if source == "evdi":
             display = create_evdi_display(mode)
-            connector = wait_for_extended_mode(display.evdi, sock, mode=mode)
+            connector = wait_for_extended_mode(display.evdi, sock, mode=mode, scale=scale)
             guard = OutputGeneration.connect()
             generation = guard.serial
             assert generation is not None
-            if not query_extended_output(connector, display.evdi.edid):
+            if not query_extended_output(connector, display.evdi.edid, scale=scale):
                 raise LayoutChanged("a saída EVDI deixou de estar estendida antes da captura")
             guard.confirm(generation)
             display.evdi.enable_grab()
@@ -460,6 +461,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", type=parse_mode, default=DEFAULT_MODE,
                         help="modo USB WxH@FPS (padrão: %(default)s); lista fechada")
+    parser.add_argument("--scale", type=parse_scale, default=None,
+                        help="escala EVDI: 1, 1.25, 1.5 ou 2 (padrão por modo)")
     parser.add_argument("--source", choices=("synthetic", "evdi"), default="synthetic")
     parser.add_argument("--frames", type=int, help="padrão: 600 no sintético e ilimitado com EVDI")
     parser.add_argument("--evdi-poll-fps", type=int, choices=(60, 90, 120), default=60,
@@ -499,7 +502,7 @@ def main() -> int:
                                 raise RuntimeError("pareamento USB encerrado após falhas de autenticação")
                             continue
                         with optional_audio(args.audio, token, args.source, local=False) as relay:
-                            encode(conn, args.source, frames, args.realtime, args.evdi_poll_fps, relay, mode=args.mode)
+                            encode(conn, args.source, frames, args.realtime, args.evdi_poll_fps, relay, mode=args.mode, scale=args.scale)
                         break
         else:
             host, receiver = socket.socketpair()
@@ -508,7 +511,7 @@ def main() -> int:
                 with host:
                     authenticate(host, token, args.mode)
                     with optional_audio(args.audio, token, args.source, local=True) as relay:
-                        encode(host, args.source, frames, args.realtime, audio=relay, mode=args.mode)
+                        encode(host, args.source, frames, args.realtime, audio=relay, mode=args.mode, scale=args.scale)
                 log.info("socket local recebeu %d AUs", counted.result())
         return 0
     except KeyboardInterrupt:

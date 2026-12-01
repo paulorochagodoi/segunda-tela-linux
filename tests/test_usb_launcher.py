@@ -14,6 +14,10 @@ def launcher(monkeypatch, tmp_path):
     main = ns['main']
     g = main.__globals__
     monkeypatch.setenv('XDG_STATE_HOME', str(tmp_path))
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path / 'config'))
+    g['_real_choose_mode'] = g['choose_mode']
+    from segunda_tela.usb.video_mode import DEFAULT_MODE
+    monkeypatch.setitem(g, 'choose_mode', lambda force=False: DEFAULT_MODE)
     monkeypatch.setattr(g['sys'], 'argv', ['segunda-tela-usb'])
     monkeypatch.setattr(g['shutil'], 'which', lambda _name: '/fake/tool')
     calls = []
@@ -49,9 +53,14 @@ def test_failed_reverse_never_removes_foreign_tunnel(monkeypatch, tmp_path):
     assert not any('--remove' in cmd for cmd in calls)
 
 
+@pytest.mark.parametrize('custom_scale', [None, 1.25])
 @pytest.mark.parametrize('host_failure', [False, True])
-def test_cleanup_only_own_processes_and_tunnel(monkeypatch, tmp_path, host_failure, capsys):
+@pytest.mark.parametrize('selected', ['1920x1200@60', '2160x1856@60', '2880x1800@60'])
+def test_cleanup_only_own_processes_and_tunnel(monkeypatch, tmp_path, host_failure, capsys, selected, custom_scale):
     main, g, calls, _ = launcher(monkeypatch, tmp_path)
+    monkeypatch.setitem(g, 'choose_mode', lambda force=False: g['parse_mode'](selected))
+    if custom_scale is not None:
+        g['save_preferences'](g['preferences_path'](), g['Preferences']().select(g['parse_mode'](selected), custom_scale))
     host = Mock(returncode=1 if host_failure else None)
     host.poll.return_value = 1 if host_failure else None
     host.stdout.readline.return_value = b'Porta USB 5901. C\xc3\xb3digo desta sess\xc3\xa3o: 01234567\n'
@@ -71,6 +80,8 @@ def test_cleanup_only_own_processes_and_tunnel(monkeypatch, tmp_path, host_failu
     assert any('--remove' in cmd for cmd in calls)
     assert '--source' in processes[0] and 'evdi' in processes[0]
     assert '--audio' not in processes[0]
+    assert processes[0][processes[0].index('--mode') + 1] == selected
+    assert float(processes[0][processes[0].index('--scale') + 1]) == (g['parse_mode'](selected).default_scale if custom_scale is None else custom_scale)
     assert all('01234567' not in arg for cmd in processes for arg in cmd)
     if not host_failure:
         assert '--text-info' in processes[1] and '--filename=/dev/stdin' in processes[1]
@@ -173,3 +184,97 @@ def test_desktop_exec_decodes_special_characters(monkeypatch, tmp_path):
     executable = keyfile.get_string('Desktop Entry', 'Exec').replace('%%', '%')
     ok, argv = GLib.shell_parse_argv(executable)
     assert ok and argv == [str(home / '.local/bin/segunda-tela-usb')]
+    action = keyfile.get_string('Desktop Action ChooseMode', 'Exec').replace('%%', '%')
+    ok, argv = GLib.shell_parse_argv(action)
+    assert ok and argv == [str(home / '.local/bin/segunda-tela-usb'), '--choose-mode']
+
+
+def test_selection_cancel_has_no_adb_host_or_preferences(monkeypatch, tmp_path):
+    main, g, calls, _ = launcher(monkeypatch, tmp_path)
+    monkeypatch.setitem(g, 'choose_mode', g['_real_choose_mode'])
+    def run(cmd, **kwargs):
+        calls.append(cmd)
+        assert cmd[0] == 'zenity' and '--list' in cmd
+        return SimpleNamespace(returncode=1, stdout='')
+    monkeypatch.setattr(g['subprocess'], 'run', run)
+    assert main() == 0
+    assert not g['preferences_path']().exists()
+    assert len(calls) == 1
+
+
+def test_selection_last_mode_reuse_and_force_prompt(monkeypatch, tmp_path):
+    _, g, calls, _ = launcher(monkeypatch, tmp_path)
+    selected = g['parse_mode']('2160x1856@60')
+    g['save_preferences'](g['preferences_path'](), g['Preferences'](selected, True))
+    assert g['_real_choose_mode']() == selected
+    assert not calls
+    def run(cmd, **kwargs):
+        calls.append(cmd)
+        if '--title=Segunda Tela USB — Escala' in cmd:
+            index = cmd.index('1')
+            assert cmd[index - 1] == 'TRUE'
+            return SimpleNamespace(returncode=0, stdout='1.25\n')
+        index = cmd.index(str(selected))
+        assert cmd[index - 1] == 'TRUE'
+        assert any('experimental' in word.lower() for word in cmd)
+        assert '--extra-button=Sempre 2160×1856 60 Hz, escala 200% (salvo), sem perguntar' in cmd
+        return SimpleNamespace(returncode=0, stdout='1280x800@60\n')
+    monkeypatch.setattr(g['subprocess'], 'run', run)
+    assert g['_real_choose_mode'](force=True) == g['parse_mode']('1280x800@60')
+    saved, warning = g['load_preferences'](g['preferences_path']())
+    assert not saved.skip_prompt and saved.mode == g['parse_mode']('1280x800@60')
+    assert saved.scale_for(saved.mode) == 1.25
+    assert warning is None
+
+
+@pytest.mark.parametrize('extra_status', [0, 1, 127])
+def test_extra_button_uses_saved_mode_without_prompt_next_time(monkeypatch, tmp_path, extra_status):
+    _, g, _, _ = launcher(monkeypatch, tmp_path)
+    selected = g['parse_mode']('1920x1080@60')
+    g['save_preferences'](g['preferences_path'](), g['Preferences'](selected))
+    monkeypatch.setattr(g['subprocess'], 'run', lambda *_, **__: SimpleNamespace(returncode=extra_status, stdout=g['reuse_last_label'](selected)+'\n'))
+    assert g['_real_choose_mode']() == selected
+    saved, _ = g['load_preferences'](g['preferences_path']())
+    assert saved == g['Preferences'](selected, True)
+
+
+@pytest.mark.parametrize('output,code', [('not-a-mode',0), ('',255)])
+def test_bad_selection_does_not_save(monkeypatch, tmp_path, output, code):
+    _, g, _, _ = launcher(monkeypatch, tmp_path)
+    monkeypatch.setattr(g['subprocess'], 'run', lambda *_, **__: SimpleNamespace(returncode=code, stdout=output))
+    with pytest.raises(RuntimeError):
+        g['_real_choose_mode']()
+    assert not g['preferences_path']().exists()
+
+
+def test_scale_cancel_preserves_all_preferences_and_never_starts_adb(monkeypatch, tmp_path):
+    main, g, calls, _ = launcher(monkeypatch, tmp_path)
+    saved = g['Preferences']().select(g['parse_mode']('2160x1856@60'), 1.25)
+    g['save_preferences'](g['preferences_path'](), saved)
+    before = g['preferences_path']().read_bytes()
+    monkeypatch.setitem(g, 'choose_mode', g['_real_choose_mode'])
+    def run(cmd, **kwargs):
+        calls.append(cmd)
+        if '--title=Segunda Tela USB — Escala' in cmd:
+            index = cmd.index('1.25')
+            assert cmd[index - 1] == 'TRUE'
+            return SimpleNamespace(returncode=1, stdout='')
+        return SimpleNamespace(returncode=0, stdout='2160x1856@60\n')
+    monkeypatch.setattr(g['subprocess'], 'run', run)
+    assert main() == 0
+    assert len(calls) == 2 and all(cmd[0] == 'zenity' for cmd in calls)
+    assert g['preferences_path']().read_bytes() == before
+
+
+def test_saved_pair_reuse_has_no_scale_dialog(monkeypatch, tmp_path):
+    _, g, calls, _ = launcher(monkeypatch, tmp_path)
+    mode = g['parse_mode']('2160x1856@60')
+    saved = g['Preferences']().select(mode, 1.25)
+    g['save_preferences'](g['preferences_path'](), saved)
+    label = g['reuse_last_label'](mode, 1.25)
+    assert '125%' in label
+    monkeypatch.setattr(g['subprocess'], 'run', lambda *_, **__: SimpleNamespace(returncode=0, stdout=label))
+    assert g['_real_choose_mode']() == mode
+    expected, _ = g['load_preferences'](g['preferences_path']())
+    assert expected.skip_prompt and expected.scale_for(mode) == 1.25
+    assert g['_real_choose_mode']() == mode

@@ -38,7 +38,7 @@ def test_parse_rejects_unknown_or_malformed_modes(text):
 def test_level_table_and_constructor_validation():
     assert [(str(m), m.level_idc) for m in MODES] == [
         ('1920x1200@60', 50), ('1920x1080@60', 42), ('2560x1600@60', 51),
-        ('1280x800@60', 41), ('2160x1856@60', 51), ('1080x928@60', 41)]
+        ('1280x800@60', 41), ('2160x1856@60', 51), ('1080x928@60', 41), ('2880x1800@60', 52)]
     with pytest.raises(ValueError, match='não suportado'):
         VideoMode(3840, 2160)
     with pytest.raises(ValueError, match='não suportado'):
@@ -53,7 +53,7 @@ def au(level, profile=100):
 @pytest.mark.parametrize('mode', MODES)
 def test_sps_and_local_reader_require_exact_mode_level(mode):
     h264.validate_parameter_sets(au(mode.level_idc), mode)
-    for wrong in (41, 42, 50, 51):
+    for wrong in (41, 42, 50, 51, 52):
         if wrong == mode.level_idc:
             continue
         with pytest.raises(ValueError, match='SPS precisa'):
@@ -87,7 +87,7 @@ def test_selected_edid_and_cosmic_commands_only_use_selected_mode(mode, monkeypa
     monkeypatch.setattr(randr, 'query_layout', lambda **_: SimpleNamespace(outputs=[]))
     monkeypatch.setattr(h264.subprocess, 'run', lambda cmd, **_: commands.append(cmd))
     h264.force_evdi_desktop_mode('DVI-I-4', mode)
-    assert commands[0] == ['cosmic-randr', 'mode', 'DVI-I-4', str(mode.width), str(mode.height), '--refresh', '60']
+    assert commands[0] == ['cosmic-randr', 'mode', 'DVI-I-4', str(mode.width), str(mode.height), '--refresh', '60', '--scale', '1.0']
 
 
 def test_wrong_hello_fails_cleanly():
@@ -160,8 +160,11 @@ def test_only_high_40_to_41_can_be_promoted_before_wire(mode):
     else:
         with pytest.raises(ValueError, match='SPS precisa'):
             h264.wire_parameter_sets(au(40), mode, required=True)
-    with pytest.raises(ValueError, match='SPS precisa'):
-        h264.wire_parameter_sets(au(52), mode, required=True)
+    if mode.level_idc == 52:
+        assert h264.wire_parameter_sets(au(52), mode, required=True) == au(52)
+    else:
+        with pytest.raises(ValueError, match='SPS precisa'):
+            h264.wire_parameter_sets(au(52), mode, required=True)
     with pytest.raises(ValueError, match='SPS precisa'):
         h264.wire_parameter_sets(au(40, profile=66), mode, required=True)
 
@@ -175,3 +178,51 @@ def test_va_memory_and_only_synthetic_source_needs_extra_queue(mode):
     assert synthetic.count('queue max-size-buffers=2 max-size-bytes=0 max-size-time=0') == 1
     assert 'queue max-size-buffers' not in evdi
     assert 'appsrc name=capture' in evdi and 'max-buffers=2 max-bytes=0' in evdi
+
+
+def test_native_tab_s10_fe_plus_requires_level_52_macroblock_budget():
+    mode = parse_mode('2880x1800@60')
+    blocks = ((mode.width + 15) // 16) * ((mode.height + 15) // 16)
+    assert blocks == 20340
+    assert blocks * mode.fps == 1220400
+    assert blocks <= 36864  # Both 5.1 and 5.2 MaxFS (ITU-T H.264 Table A-1).
+    assert 983040 < blocks * mode.fps <= 2073600  # 5.1 < demand <= 5.2 MaxMBPS.
+    assert mode.level_idc == 52
+    with pytest.raises(ValueError, match='SPS precisa'):
+        h264.wire_parameter_sets(au(51), mode, required=True)
+
+
+def test_evdi_scale_nudge_preserves_panel_position_and_scale(monkeypatch):
+    from segunda_tela.display import randr
+    panel = randr.Output('eDP-1', x=300, y=200, width=1920, height=1200, scale=1.5)
+    monkeypatch.setattr(randr, 'query_layout', lambda **_: randr.Layout('cosmic-randr', [panel]))
+    commands = []
+    monkeypatch.setattr(h264.subprocess, 'run', lambda cmd, **_: commands.append(cmd))
+    h264.force_evdi_desktop_mode('DVI-I-4')
+    assert commands == [
+        ['cosmic-randr', 'mode', 'DVI-I-4', '1920', '1200', '--refresh', '60', '--scale', '1.0'],
+        ['cosmic-randr', 'position', 'DVI-I-4', '1580', '200'],
+    ]
+    assert (panel.x, panel.y, panel.scale) == (300, 200, 1.5)
+
+
+def test_default_scales_and_closed_cli_values():
+    from segunda_tela.usb.video_mode import parse_scale
+    assert [(str(m), m.default_scale) for m in MODES] == [
+        ('1920x1200@60', 1.0), ('1920x1080@60', 1.0), ('2560x1600@60', 1.5),
+        ('1280x800@60', 1.0), ('2160x1856@60', 2.0), ('1080x928@60', 1.0), ('2880x1800@60', 1.5)]
+    assert [parse_scale(s) for s in ('1', '1.0', '1.25', '1.5', '2', '2.0')] == [1, 1, 1.25, 1.5, 2, 2]
+    for invalid in ('0', '1.1', '100', 'nan', 'inf', '1; cmd'):
+        with pytest.raises(argparse.ArgumentTypeError):
+            parse_scale(invalid)
+
+
+@pytest.mark.parametrize('scale', [1.0, 1.25, 1.5, 2.0])
+def test_evdi_selected_scale_is_applied_without_panel_changes(scale, monkeypatch):
+    from segunda_tela.display import randr
+    monkeypatch.setattr(randr, 'query_layout', lambda **_: randr.Layout('cosmic-randr', []))
+    commands = []
+    monkeypatch.setattr(h264.subprocess, 'run', lambda cmd, **_: commands.append(cmd))
+    h264.force_evdi_desktop_mode('DVI-I-4', scale=scale)
+    assert commands[0][-2:] == ['--scale', str(scale)]
+    assert all(cmd[2] == 'DVI-I-4' for cmd in commands)

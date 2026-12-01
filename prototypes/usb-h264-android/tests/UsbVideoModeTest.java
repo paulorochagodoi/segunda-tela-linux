@@ -38,7 +38,7 @@ public final class UsbVideoModeTest {
     public static void main(String[] args) throws Exception {
         int[][] modes = {{1920, 1200, 60, 50}, {1920, 1080, 60, 42},
                          {2560, 1600, 60, 51}, {1280, 800, 60, 41},
-                         {2160, 1856, 60, 51}, {1080, 928, 60, 41}};
+                         {2160, 1856, 60, 51}, {1080, 928, 60, 41}, {2880, 1800, 60, 52}};
         for (int[] values : modes) {
             UsbVideoMode mode = UsbVideoMode.readHello(hello(0x53544831, values[0], values[1], values[2]));
             check(mode.width == values[0] && mode.height == values[1] && mode.fps == values[2], "wire dimensions");

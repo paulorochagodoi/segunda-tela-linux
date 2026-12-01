@@ -26,6 +26,7 @@ final class UsbVideoMode {
             if (width == 1280 && height == 800) return new UsbVideoMode(width, height, fps, 41);
             if (width == 2160 && height == 1856) return new UsbVideoMode(width, height, fps, 51);
             if (width == 1080 && height == 928) return new UsbVideoMode(width, height, fps, 41);
+            if (width == 2880 && height == 1800) return new UsbVideoMode(width, height, fps, 52);
         }
         throw new IOException("Modo USB não suportado: " + width + "x" + height + "@" + fps);
     }

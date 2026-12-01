@@ -277,6 +277,7 @@ final class UsbReceiver implements Runnable {
             case 42: return MediaCodecInfo.CodecProfileLevel.AVCLevel42;
             case 50: return MediaCodecInfo.CodecProfileLevel.AVCLevel5;
             case 51: return MediaCodecInfo.CodecProfileLevel.AVCLevel51;
+            case 52: return MediaCodecInfo.CodecProfileLevel.AVCLevel52;
             default: throw new IOException("Nível AVC não suportado: " + mode.levelIdc);
         }
     }

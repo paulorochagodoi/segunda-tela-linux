@@ -32,7 +32,9 @@ def main():
     executable = executable.replace("\\", "\\\\")
     desktop.write_text('[Desktop Entry]\nType=Application\nName=Segunda Tela USB\n'
                        'Comment=Monitor USB estendido, só imagem\n'
-                       f'Exec="{executable}"\nIcon=video-display\nTerminal=false\nCategories=Utility;\n')
+                       f'Exec="{executable}"\nIcon=video-display\nTerminal=false\nCategories=Utility;\nActions=ChooseMode;\n'
+                       '\n[Desktop Action ChooseMode]\nName=Escolher resolução\n'
+                       f'Exec="{executable}" --choose-mode\n')
     print(f"Instalado: {target}\nAtalho: {desktop}\nNenhuma sessão foi iniciada.")
 
 
