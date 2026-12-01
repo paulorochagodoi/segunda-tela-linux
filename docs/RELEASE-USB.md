@@ -59,13 +59,14 @@ pendentes. Não trocar host/atalho/symlink/APK em uso para preparar o release.
 
 - Linux: `segunda-tela-usb-linux-<12 dígitos SHA>.tar.gz`, contém SOURCE_COMMIT.
 - APK distribuído como `segunda-tela-usb-android-debug.apk`, gerado na etapa C
-  após subir a versão (substitui o `aeb6a4e1…` da etapa A, que era 0.1/1),
-  SHA256 `7f48462d448f6e83abae68fbfb23e43f1ea9e0692914fecca535bcc69740d459`.
+  após subir para 0.3 (3), com o modo nativo 2880×1800. Substitui o
+  0.2 (2) de b123386 (`7f48462d…`), que recusa o modo nativo, e o 0.1 (1),
+  SHA256 `66f1429fb8757d63267c305e9332825fb641692d274f3fb444d0acef8eae0310`.
   O código Android é o da etapa A; só `versionName`/`versionCode` mudaram.
 - `SHA256SUMS` e `BUILD-INFO.txt` registram o commit de origem do tar.gz e do
   APK, a árvore Git Android e os comandos/evidências. Se a árvore Android mudar,
   reconstruir/revisar e registrar outro hash antes de publicar.
-- APK debug, versionName 0.2/versionCode 2, pacote `br.segundatela.usb`, Android 11+,
+- APK debug, versionName 0.3/versionCode 3, pacote `br.segundatela.usb`, Android 11+,
   sem ABI nativa. Certificado SHA256
   `bfc088d36ebd0f5a3bdf86ed6d0aec15b87001c7fa962a222742ce4d1d88791b`.
   Sem assinatura/canal de produção. O APK antigo de 1200p fixo é a versão 0.1.

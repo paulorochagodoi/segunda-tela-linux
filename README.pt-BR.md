@@ -97,8 +97,8 @@ Ou, depois de autorizar a depuração USB:
 adb install -r segunda-tela-usb-android-debug.apk
 ```
 
-Este candidato é um **APK assinado para depuração**, versionName `0.2`,
-versionCode `2`, pacote `br.segundatela.usb`, sem bibliotecas nativas de ABI
+Este candidato é um **APK assinado para depuração**, versionName `0.3`,
+versionCode `3`, pacote `br.segundatela.usb`, sem bibliotecas nativas de ABI
 específica. Ainda não há assinatura/canal de atualização de produção. Se a
 assinatura diferir do app instalado, mantenha a instalação até planejar sua
 remoção: desinstalar apaga os dados. Não instale/atualize durante o uso como
@@ -182,7 +182,7 @@ Cancelar preserva a preferência. Uma sessão ativa/porta ocupada é recusada
 antes da seleção; não se altera a configuração durante o uso. Encerre a
 sessão anterior de propósito antes de trocar modo. Atualize para o APK com
 múltiplos modos junto da troca coordenada: o APK antigo (versão `0.1`) rejeita HELLO
-diferente de 1200p; o APK com múltiplos modos é a versão `0.2`.
+diferente de 1200p; o modo nativo 2880×1800 exige APK `0.3` (3). O APK `0.2` (2) aceita os seis modos anteriores e recusa o modo nativo.
 
 Rotação/mudança de tamanho no Fold recalcula o encaixe. Se o Android destruir
 a Surface de vídeo, o app encerra de forma controlada e pede reconexão.
