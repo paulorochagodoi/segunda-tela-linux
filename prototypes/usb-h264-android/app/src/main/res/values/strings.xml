@@ -4,6 +4,7 @@
     <string name="connect">Conectar</string>
     <string name="disconnect">Encerrar</string>
     <string name="awaiting_usb">Aguardando o cabo e o código</string>
+    <string name="session_interrupted">Sessão interrompida; reconecte com o código exibido no Linux.</string>
     <string name="invalid_token">Informe os 8 dígitos exibidos no Linux</string>
     <string name="connecting">Conectando…</string>
     <string name="usb_audio">Receber áudio estéreo (experimental)</string>

@@ -30,7 +30,7 @@ def test_usb_h264_rejects_truncated_frame():
     host, peer = socket.socketpair()
     token = b"33333333"
     with host, peer:
-        host.sendall(h264.HELLO.pack(b"STH1", h264.WIDTH, h264.HEIGHT, h264.FPS))
+        host.sendall(h264.HELLO.pack(b"STH1", h264.DEFAULT_MODE.width, h264.DEFAULT_MODE.height, h264.DEFAULT_MODE.fps))
         host.sendall(h264.PACKET.pack(20, 1, 0) + b"short")
         host.shutdown(socket.SHUT_WR)
         with pytest.raises(EOFError, match="incompleto"):
@@ -49,7 +49,7 @@ def test_usb_h264_reader_checks_profile_level_and_packet_sequence(level, end_seq
     token = b"44444444"
     host, peer = socket.socketpair()
     with host, peer:
-        host.sendall(h264.HELLO.pack(b"STH1", h264.WIDTH, h264.HEIGHT, h264.FPS))
+        host.sendall(h264.HELLO.pack(b"STH1", h264.DEFAULT_MODE.width, h264.DEFAULT_MODE.height, h264.DEFAULT_MODE.fps))
         host.sendall(h264.PACKET.pack(len(frame), 1, 0) + frame)
         host.sendall(h264.PACKET.pack(0, end_sequence, 0))
         if error is None:
@@ -68,7 +68,7 @@ def test_usb_h264_mode_matches_accepts_truncated_59hz():
 
 def test_usb_h264_capture_does_not_repeat_previous_evdi_publication():
     events = iter((1, 1, 3))
-    frame = memoryview(bytes(h264.WIDTH * h264.HEIGHT * 4))
+    frame = memoryview(bytes(h264.DEFAULT_MODE.width * h264.DEFAULT_MODE.height * 4))
     stop = threading.Event()
     released = []
     pushed = []
@@ -81,7 +81,7 @@ def test_usb_h264_capture_does_not_repeat_previous_evdi_publication():
         SECOND=1_000_000_000,
     )
     monitor = SimpleNamespace(
-        mode=(h264.WIDTH, h264.HEIGHT, 59),
+        mode=(h264.DEFAULT_MODE.width, h264.DEFAULT_MODE.height, 59),
         wait_frame_damage=lambda _seq, _timeout: (next(events), frame, []),
         release_frame=lambda: released.append(True),
     )
@@ -132,6 +132,11 @@ def test_usb_h264_layout_rejects_mirror_unknown_geometry_and_other_edid(tmp_path
     layout = Layout("cosmic-randr", [panel, target, other_evdi])
 
     assert h264.extended_output(connector, b"edid desta sessao", layout)
+    target.scale = 1.5
+    assert not h264.extended_output(connector, b"edid desta sessao", layout)
+    assert h264.extended_output(connector, b"edid desta sessao", layout, scale=1.5)
+    target.scale = 1.0
+    assert h264.extended_output(connector, b"edid desta sessao", layout)
     assert not h264.extended_output(connector, b"outro edid", layout)
     target.mirroring = panel.name
     assert not h264.extended_output(connector, b"edid desta sessao", layout)
@@ -151,9 +156,25 @@ def test_usb_h264_wait_binds_the_open_card_with_exact_edid(tmp_path, monkeypatch
         path.mkdir()
         (path / "edid").write_bytes(data)
     checked = []
-    monkeypatch.setattr(h264, "query_extended_output", lambda path, _edid: checked.append(path) or True)
+    monkeypatch.setattr(h264, "query_extended_output", lambda path, _edid, **_: checked.append(path) or True)
     monitor = SimpleNamespace(card=7, edid=edid, mode=(1920, 1200, 60))
     host, peer = socket.socketpair()
     with host, peer:
         assert h264.wait_for_extended_mode(monitor, host, tmp_path) == tmp_path / "card7-DVI-I-3"
     assert checked == [tmp_path / "card7-DVI-I-3"]
+
+
+def test_usb_h264_wait_corrects_restored_scale_even_when_mode_matches(tmp_path, monkeypatch):
+    edid = b'owned output'
+    connector = tmp_path / 'card7-DVI-I-3'
+    connector.mkdir()
+    (connector / 'edid').write_bytes(edid)
+    corrected = []
+    monkeypatch.setattr(h264, 'query_extended_output', lambda *_, **__: bool(corrected))
+    monkeypatch.setattr(h264, 'force_evdi_desktop_mode', lambda name, mode, **_: corrected.append((name, mode)))
+    monkeypatch.setattr(h264.time, 'sleep', lambda _: None)
+    monitor = SimpleNamespace(card=7, edid=edid, mode=(1920, 1200, 60))
+    host, peer = socket.socketpair()
+    with host, peer:
+        assert h264.wait_for_extended_mode(monitor, host, tmp_path) == connector
+    assert corrected == [('DVI-I-3', h264.DEFAULT_MODE)]
