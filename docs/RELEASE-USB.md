@@ -24,15 +24,15 @@ instalação viva automaticamente.
   não provados. Instalador continua recusando sobrescrever atalhos existentes;
   conserva preferências externas ao pacote.
 
-| Modo | AVC High | Aspecto | Situação |
-|---|---|---|---|
-| 1920×1200@60 | 5.0 | 16:10 | Padrão; novo host ainda exige ensaio real |
-| 1920×1080@60 | 4.2 | 16:9 | Aparelho não ensaiado; ensaio real pendente |
-| 2560×1600@60 | 5.1 | 16:10 | Experimental; fluidez inferior no Tab S10 FE+ |
-| 2880×1800@60 | 5.2 | 16:10 | Tab S10 FE+ nativo; experimental, ensaio pendente |
-| 1280×800@60 | 4.1 | 16:10 | Leve; ensaio real pendente |
-| 2160×1856@60 | 5.1 | 135:116 | Fold 6; experimental, ensaio real pendente |
-| 1080×928@60 | 4.1 | 135:116 | Fold 6 leve; experimental, ensaio real pendente |
+| Modo | AVC High | Aspecto | Escala padrão | Situação |
+|---|---|---| --- |---|
+| 1920×1200@60 | 5.0 | 16:10 | 100% | Padrão; novo host ainda exige ensaio real |
+| 1920×1080@60 | 4.2 | 16:9 | 100% | Aparelho não ensaiado; ensaio real pendente |
+| 2560×1600@60 | 5.1 | 16:10 | 150% | Experimental; fluidez inferior no Tab S10 FE+ |
+| 2880×1800@60 | 5.2 | 16:10 | 150% | Tab S10 FE+ nativo; experimental, ensaio pendente |
+| 1280×800@60 | 4.1 | 16:10 | 100% | Leve; ensaio real pendente |
+| 2160×1856@60 | 5.1 | 135:116 | 200% | Fold 6; experimental, ensaio real pendente |
+| 1080×928@60 | 4.1 | 135:116 | 100% | Fold 6 leve; experimental, ensaio real pendente |
 
 APK recebe W/H/FPS do HELLO, valida lista, formato/nível e capacidade por
 hardware. Imagem se encaixa pela proporção sem crop. Configuração/rotação
@@ -84,4 +84,6 @@ ações do `.desktop`, caminhos especiais, help/import e preferência fora do
 pacote. Nenhum comando de uso real durante essa checagem. Verificar tar
 reproduzível, SOURCE_COMMIT, APK canônico/assinatura e checksums.
 
-O host exige escala 100% na saída EVDI da sessão, inclusive quando o COSMIC restaura 150%. Aplica o modo com `--scale 1.0` e valida o layout antes da captura. A posição e a escala do painel interno são preservadas.
+O host aplica a escala escolhida somente na saída EVDI da sessão e valida o valor antes de capturar. Preserva posição e escala do painel interno. A CLI `--scale 1|1.25|1.5|2` substitui o padrão por modo.
+
+Ensaio Fold 6 em 2160×1856/100%: Paulo relatou lentidão e desconexão após dobrar/desdobrar. O padrão agora é 200% para legibilidade. Os logs não confirmaram se a mensagem de reconexão apareceu; recuperação da dobra permanece não validada. Escala altera tamanho lógico do conteúdo, não a quantidade de pixels codificados nem garante fluidez.

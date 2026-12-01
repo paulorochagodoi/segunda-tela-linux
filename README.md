@@ -141,15 +141,15 @@ code window reads a private stdin pipe. Do not share codes or capture them in re
 
 ## Resolution and preference
 
-| Mode | AVC High | Aspect | Validation/status |
-|---|---|---|---|
-| 1920×1200@60 | 5.0 | 16:10 | Default; earlier daily-use path validated, new VA host real test pending |
-| 1920×1080@60 | 4.2 | 16:9 | Local tests only; device test pending |
-| 2560×1600@60 | 5.1 | 16:10 | Experimental; lower fluidity on Tab S10 FE+ |
-| 2880×1800@60 | 5.2 | 16:10 | Tab S10 FE+ native; experimental, device test pending |
-| 1280×800@60 | 4.1 | 16:10 | Light mode; device test pending |
-| 2160×1856@60 | 5.1 | 135:116 | Fold 6 internal screen; experimental, device test pending |
-| 1080×928@60 | 4.1 | 135:116 | Fold 6 light mode; experimental, device test pending |
+| Mode | AVC High | Aspect | Default scale | Validation/status |
+|---|---|---| --- |---|
+| 1920×1200@60 | 5.0 | 16:10 | 100% | Default; earlier daily-use path validated, new VA host real test pending |
+| 1920×1080@60 | 4.2 | 16:9 | 100% | Local tests only; device test pending |
+| 2560×1600@60 | 5.1 | 16:10 | 150% | Experimental; lower fluidity on Tab S10 FE+ |
+| 2880×1800@60 | 5.2 | 16:10 | 150% | Tab S10 FE+ native; experimental, device test pending |
+| 1280×800@60 | 4.1 | 16:10 | 100% | Light mode; device test pending |
+| 2160×1856@60 | 5.1 | 135:116 | 200% | Fold 6 internal screen; experimental, device test pending |
+| 1080×928@60 | 4.1 | 135:116 | 100% | Fold 6 light mode; experimental, device test pending |
 
 The optimized local synthetic route reached approximately 60 validated AUs/s
 at the two largest modes over 1800 frames. These are encoded frames through a
@@ -165,10 +165,12 @@ Preferences are plain data at `$XDG_CONFIG_HOME/segunda-tela/usb.conf`
 ```ini
 mode=1920x1200@60
 skip_prompt=false
+scale.1920x1200@60=1
+scale.2160x1856@60=2
 ```
 
-Only the seven modes and `true`/`false` are accepted; the file is never executed.
-An invalid/old preference falls back to the default and shows the list.
+Only the seven modes, `true`/`false`, and the four closed scale values are accepted; the file is never executed.
+Legacy files without scale entries use per-mode defaults. Invalid preferences fall back to the default and show the list.
 Confirmed choices are saved atomically, with file permissions 0600, before
 connecting; they persist even if the tablet is unavailable. Automatic reuse
 writes nothing. To choose again, use **Escolher resolução** in the application's
@@ -178,7 +180,7 @@ shortcut actions (where supported), or:
 ~/.local/bin/segunda-tela-usb --choose-mode
 ```
 
-Confirm **Usar este modo** to re-enable the list next time. Cancel leaves the
+Confirm the mode and **Usar esta escala** to re-enable the lists next time. The reuse button retains both saved mode and scale. Cancel in either dialog leaves the
 saved preference unchanged. An existing active session/occupied port is refused
 before selection, so configuration is not changed during live use. End the old
 session deliberately before changing modes. Install the matching multi-mode APK
@@ -187,8 +189,7 @@ HELLOs; the native 2880×1800 mode requires APK `0.3` (3). APK `0.2` (2) accepts
 
 Fold resizing/rotation refits the image; if Android destroys the video Surface,
 the app closes cleanly and asks to reconnect. Folding/unfolding and decoder
-support still need testing on the actual Fold. COSMIC HiDPI scaling remains a
-user setting and is not changed by mode selection.
+support still need testing on the actual Fold. COSMIC HiDPI scaling is selected after the resolution (100/125/150/200%) and remembered separately for each mode.
 
 ## Limits and troubleshooting
 
@@ -257,4 +258,6 @@ from the Linux bundle commit in the release notes.
 MIT project; see [LICENSE](LICENSE) and [NOTICE](NOTICE) for runtime dependency
 licenses. Independent project, not affiliated with Samsung or DisplayLink.
 
-The host requires scale 100% on its own EVDI output, including when COSMIC restores 150%. It sets the selected mode with `--scale 1.0` and verifies the layout before capture. It preserves the internal panel position and scale.
+The host applies the selected scale only to its owned EVDI output and validates it before capture. The internal panel position and scale are preserved. CLI `--scale 1|1.25|1.5|2` overrides the per-mode default.
+
+Fold 6 rehearsal at 2160×1856/100% was reported slow and disconnected after folding/unfolding. The default is now 200% for readability. Logs did not establish whether the app showed the reconnect message; folding recovery remains unvalidated. Scaling changes logical content size, not the encoded pixel count or guaranteed frame rate.

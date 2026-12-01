@@ -204,3 +204,25 @@ def test_evdi_scale_nudge_preserves_panel_position_and_scale(monkeypatch):
         ['cosmic-randr', 'position', 'DVI-I-4', '1580', '200'],
     ]
     assert (panel.x, panel.y, panel.scale) == (300, 200, 1.5)
+
+
+def test_default_scales_and_closed_cli_values():
+    from segunda_tela.usb.video_mode import parse_scale
+    assert [(str(m), m.default_scale) for m in MODES] == [
+        ('1920x1200@60', 1.0), ('1920x1080@60', 1.0), ('2560x1600@60', 1.5),
+        ('1280x800@60', 1.0), ('2160x1856@60', 2.0), ('1080x928@60', 1.0), ('2880x1800@60', 1.5)]
+    assert [parse_scale(s) for s in ('1', '1.0', '1.25', '1.5', '2', '2.0')] == [1, 1, 1.25, 1.5, 2, 2]
+    for invalid in ('0', '1.1', '100', 'nan', 'inf', '1; cmd'):
+        with pytest.raises(argparse.ArgumentTypeError):
+            parse_scale(invalid)
+
+
+@pytest.mark.parametrize('scale', [1.0, 1.25, 1.5, 2.0])
+def test_evdi_selected_scale_is_applied_without_panel_changes(scale, monkeypatch):
+    from segunda_tela.display import randr
+    monkeypatch.setattr(randr, 'query_layout', lambda **_: randr.Layout('cosmic-randr', []))
+    commands = []
+    monkeypatch.setattr(h264.subprocess, 'run', lambda cmd, **_: commands.append(cmd))
+    h264.force_evdi_desktop_mode('DVI-I-4', scale=scale)
+    assert commands[0][-2:] == ['--scale', str(scale)]
+    assert all(cmd[2] == 'DVI-I-4' for cmd in commands)

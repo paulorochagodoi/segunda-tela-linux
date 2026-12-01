@@ -15,6 +15,16 @@ _LEVELS = {
 }
 
 
+SCALES = (1.0, 1.25, 1.5, 2.0)
+
+
+def parse_scale(value: str) -> float:
+    choices = {"1": 1.0, "1.0": 1.0, "1.25": 1.25, "1.5": 1.5, "2": 2.0, "2.0": 2.0}
+    if value not in choices:
+        raise argparse.ArgumentTypeError("escala USB inválida; escolha 1, 1.25, 1.5 ou 2")
+    return choices[value]
+
+
 @dataclass(frozen=True)
 class VideoMode:
     width: int
@@ -24,6 +34,14 @@ class VideoMode:
     def __post_init__(self) -> None:
         if any(type(value) is not int for value in self.timing) or self.timing not in _LEVELS:
             raise ValueError(f"modo USB não suportado: {self}")
+
+    @property
+    def default_scale(self) -> float:
+        if self.timing == (2160, 1856, 60):
+            return 2.0
+        if self.timing in ((2560, 1600, 60), (2880, 1800, 60)):
+            return 1.5
+        return 1.0
 
     @property
     def timing(self) -> tuple[int, int, int]:

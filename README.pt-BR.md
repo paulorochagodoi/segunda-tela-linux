@@ -140,15 +140,15 @@ argumentos do Zenity. Não compartilhe códigos nem os inclua em relatórios.
 
 ## Resolução e preferência
 
-| Modo | AVC High | Aspecto | Validação/estado |
-|---|---|---|---|
-| 1920×1200@60 | 5.0 | 16:10 | Padrão; uso anterior validado, host VA novo aguarda ensaio real |
-| 1920×1080@60 | 4.2 | 16:9 | Testes locais; ensaio no aparelho pendente |
-| 2560×1600@60 | 5.1 | 16:10 | Experimental; fluidez inferior no Tab S10 FE+ |
-| 2880×1800@60 | 5.2 | 16:10 | Tab S10 FE+ nativo; experimental, ensaio pendente |
-| 1280×800@60 | 4.1 | 16:10 | Modo leve; ensaio no aparelho pendente |
-| 2160×1856@60 | 5.1 | 135:116 | Tela interna Fold 6; experimental, ensaio pendente |
-| 1080×928@60 | 4.1 | 135:116 | Fold 6 leve; experimental, ensaio pendente |
+| Modo | AVC High | Aspecto | Escala padrão | Validação/estado |
+|---|---|---| --- |---|
+| 1920×1200@60 | 5.0 | 16:10 | 100% | Padrão; uso anterior validado, host VA novo aguarda ensaio real |
+| 1920×1080@60 | 4.2 | 16:9 | 100% | Testes locais; ensaio no aparelho pendente |
+| 2560×1600@60 | 5.1 | 16:10 | 150% | Experimental; fluidez inferior no Tab S10 FE+ |
+| 2880×1800@60 | 5.2 | 16:10 | 150% | Tab S10 FE+ nativo; experimental, ensaio pendente |
+| 1280×800@60 | 4.1 | 16:10 | 100% | Modo leve; ensaio no aparelho pendente |
+| 2160×1856@60 | 5.1 | 135:116 | 200% | Tela interna Fold 6; experimental, ensaio pendente |
+| 1080×928@60 | 4.1 | 135:116 | 100% | Fold 6 leve; experimental, ensaio pendente |
 
 A rota sintética local otimizada chegou a cerca de 60 AUs/s validadas nos dois
 modos maiores, em 1800 quadros. São quadros codificados num socket local, sem
@@ -164,10 +164,12 @@ Preferências em `$XDG_CONFIG_HOME/segunda-tela/usb.conf` (padrão
 ```ini
 mode=1920x1200@60
 skip_prompt=false
+scale.1920x1200@60=1
+scale.2160x1856@60=2
 ```
 
-Só aceita os sete modos e `true`/`false`; o arquivo nunca é executado. Uma
-preferência inválida/antiga volta ao padrão e mostra a lista. Escolhas
+Só aceita os sete modos, `true`/`false` e os quatro valores fechados de escala; o arquivo nunca é executado. Uma
+preferência antiga sem escala usa o padrão por modo. Preferência inválida volta ao padrão e mostra a lista. Escolhas
 confirmadas são gravadas atomicamente, com permissão 0600, antes de conectar,
 e persistem mesmo se o tablet estiver indisponível. Reutilização automática
 não grava nada. Para escolher outra vez, use **Escolher resolução** nas ações
@@ -177,8 +179,8 @@ do atalho (se o menu suportar), ou:
 ~/.local/bin/segunda-tela-usb --choose-mode
 ```
 
-Confirme **Usar este modo** para reativar a lista na próxima abertura.
-Cancelar preserva a preferência. Uma sessão ativa/porta ocupada é recusada
+Confirme o modo e **Usar esta escala** para reativar as listas na próxima abertura.
+O botão de reutilizar conserva modo + escala. Cancelar em qualquer janela preserva a preferência. Uma sessão ativa/porta ocupada é recusada
 antes da seleção; não se altera a configuração durante o uso. Encerre a
 sessão anterior de propósito antes de trocar modo. Atualize para o APK com
 múltiplos modos junto da troca coordenada: o APK antigo (versão `0.1`) rejeita HELLO
@@ -187,8 +189,7 @@ diferente de 1200p; o modo nativo 2880×1800 exige APK `0.3` (3). O APK `0.2` (2
 Rotação/mudança de tamanho no Fold recalcula o encaixe. Se o Android destruir
 a Surface de vídeo, o app encerra de forma controlada e pede reconexão.
 Dobrar/desdobrar e suporte do decoder ainda precisam de ensaio no Fold real.
-A escala HiDPI do COSMIC continua sendo ajuste do usuário, sem alteração pela
-seleção do modo.
+A escala HiDPI é escolhida após a resolução (100/125/150/200%) e lembrada separadamente para cada modo.
 
 ## Limitações e diagnóstico
 
@@ -257,4 +258,6 @@ separadamente seu commit de build/hash e o commit do pacote Linux.
 Licença MIT; [LICENSE](LICENSE) e [NOTICE](NOTICE) descrevem os componentes.
 Projeto independente, sem vínculo com Samsung ou DisplayLink.
 
-O host exige escala 100% na saída EVDI da sessão, inclusive quando o COSMIC restaura 150%. Aplica o modo com `--scale 1.0` e valida o layout antes da captura. A posição e a escala do painel interno são preservadas.
+O host aplica a escala escolhida somente na saída EVDI da sessão e valida o valor antes de capturar. Preserva posição e escala do painel interno. A CLI `--scale 1|1.25|1.5|2` substitui o padrão por modo.
+
+Ensaio Fold 6 em 2160×1856/100%: Paulo relatou lentidão e desconexão após dobrar/desdobrar. O padrão agora é 200% para legibilidade. Os logs não confirmaram se a mensagem de reconexão apareceu; recuperação da dobra permanece não validada. Escala altera tamanho lógico do conteúdo, não a quantidade de pixels codificados nem garante fluidez.

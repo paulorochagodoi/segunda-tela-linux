@@ -134,6 +134,7 @@ def test_usb_h264_layout_rejects_mirror_unknown_geometry_and_other_edid(tmp_path
     assert h264.extended_output(connector, b"edid desta sessao", layout)
     target.scale = 1.5
     assert not h264.extended_output(connector, b"edid desta sessao", layout)
+    assert h264.extended_output(connector, b"edid desta sessao", layout, scale=1.5)
     target.scale = 1.0
     assert h264.extended_output(connector, b"edid desta sessao", layout)
     assert not h264.extended_output(connector, b"outro edid", layout)
@@ -155,7 +156,7 @@ def test_usb_h264_wait_binds_the_open_card_with_exact_edid(tmp_path, monkeypatch
         path.mkdir()
         (path / "edid").write_bytes(data)
     checked = []
-    monkeypatch.setattr(h264, "query_extended_output", lambda path, _edid: checked.append(path) or True)
+    monkeypatch.setattr(h264, "query_extended_output", lambda path, _edid, **_: checked.append(path) or True)
     monitor = SimpleNamespace(card=7, edid=edid, mode=(1920, 1200, 60))
     host, peer = socket.socketpair()
     with host, peer:
@@ -169,8 +170,8 @@ def test_usb_h264_wait_corrects_restored_scale_even_when_mode_matches(tmp_path, 
     connector.mkdir()
     (connector / 'edid').write_bytes(edid)
     corrected = []
-    monkeypatch.setattr(h264, 'query_extended_output', lambda *_: bool(corrected))
-    monkeypatch.setattr(h264, 'force_evdi_desktop_mode', lambda name, mode: corrected.append((name, mode)))
+    monkeypatch.setattr(h264, 'query_extended_output', lambda *_, **__: bool(corrected))
+    monkeypatch.setattr(h264, 'force_evdi_desktop_mode', lambda name, mode, **_: corrected.append((name, mode)))
     monkeypatch.setattr(h264.time, 'sleep', lambda _: None)
     monitor = SimpleNamespace(card=7, edid=edid, mode=(1920, 1200, 60))
     host, peer = socket.socketpair()

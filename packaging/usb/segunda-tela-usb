@@ -18,14 +18,15 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 from segunda_tela.usb.preferences import Preferences, load_preferences, preferences_path, save_preferences
-from segunda_tela.usb.video_mode import MODES, parse_mode
+from segunda_tela.usb.video_mode import MODES, SCALES, parse_mode, parse_scale
 
-REUSE_LAST = "Sempre {mode} (salvo), sem perguntar"
+REUSE_LAST = "Sempre {mode}, escala {percent}% (salvo), sem perguntar"
 
 
-def reuse_last_label(mode):
+def reuse_last_label(mode, scale=None):
     """Label states the saved mode it repeats, not the highlighted row."""
-    return REUSE_LAST.format(mode=f"{mode.width}×{mode.height} {mode.fps} Hz")
+    return REUSE_LAST.format(mode=f"{mode.width}×{mode.height} {mode.fps} Hz",
+                             percent=f"{100 * (mode.default_scale if scale is None else scale):g}")
 
 
 def choose_mode(force=False):
@@ -44,7 +45,7 @@ def choose_mode(force=False):
         "1080x928@60": "Fold 6 leve — experimental; ensaio real pendente",
         "2880x1800@60": "Tab S10 FE+ nativo — experimental; ensaio real pendente",
     }
-    reuse_label = reuse_last_label(saved.mode)
+    reuse_label = reuse_last_label(saved.mode, saved.scale_for(saved.mode))
     command = ["zenity", "--list", "--radiolist", "--title=Segunda Tela USB — Resolução",
                "--width=850", "--height=420", "--column=Selecionar", "--column=ID",
                "--column=Resolução", "--column=Observação", "--hide-column=2", "--print-column=2",
@@ -59,16 +60,28 @@ def choose_mode(force=False):
     # Zenity prints the extra-button label; its exit status is configurable
     # via ZENITY_EXTRA/DIALOG_EXTRA. Match the explicit action before Cancel.
     if value == reuse_label and result.returncode >= 0:
-        selected = Preferences(saved.mode, True)
+        selected = Preferences(saved.mode, True, saved.scales)
     elif result.returncode == 1:  # Cancel/window close: no ADB or preference change.
         return None
     elif result.returncode != 0:
         raise RuntimeError("Não foi possível escolher a resolução no Zenity.")
     else:
         try:
-            selected = Preferences(parse_mode(value), False)
+            mode = parse_mode(value)
+            scale_command = ["zenity", "--list", "--radiolist", "--title=Segunda Tela USB — Escala",
+                "--width=520", "--height=340", "--column=Selecionar", "--column=ID", "--column=Escala",
+                "--hide-column=2", "--print-column=2", "--ok-label=Usar esta escala", "--cancel-label=Cancelar",
+                "--text=" + f"Modo {mode}. A escala aumenta o tamanho do conteúdo; não muda a resolução do vídeo."]
+            for scale in SCALES:
+                scale_command += ["TRUE" if scale == saved.scale_for(mode) else "FALSE", f"{scale:g}", f"{100 * scale:g}%"]
+            choice = subprocess.run(scale_command, capture_output=True, text=True)
+            if choice.returncode == 1:
+                return None
+            if choice.returncode != 0:
+                raise RuntimeError("Não foi possível escolher a escala no Zenity.")
+            selected = saved.select(mode, parse_scale(choice.stdout.strip()))
         except (ValueError, argparse.ArgumentTypeError) as exc:
-            raise RuntimeError("Seleção de resolução USB inválida.") from exc
+            raise RuntimeError("Seleção de resolução ou escala USB inválida.") from exc
     save_preferences(path, selected)
     return selected.mode
 
@@ -82,7 +95,7 @@ def error(message):
 def main():
     root = ROOT
     if sys.argv[1:] == ["--help"]:
-        print("Segunda Tela USB: vídeo EVDI; escolha e salve a resolução ao iniciar.\n"
+        print("Segunda Tela USB: vídeo EVDI; escolha resolução e escala por modo ao iniciar.\n"
               "--choose-mode: mostrar seleção mesmo com último modo automático.")
         return 0
     if sys.argv[1:] not in ([], ["--choose-mode"]):
@@ -123,6 +136,8 @@ def main():
         mode = choose_mode(force=sys.argv[1:] == ["--choose-mode"])
         if mode is None:
             return 0
+        saved, _ = load_preferences(preferences_path())
+        scale = saved.scale_for(mode)
         subprocess.run(adb + ["get-state"], check=True, capture_output=True, timeout=10)
         # --no-rebind protects an existing tunnel; never remove one we did not create.
         subprocess.run(adb + ["reverse", "--no-rebind", "tcp:5901", "tcp:5901"],
@@ -132,7 +147,7 @@ def main():
         # stdout contains the temporary code. Keep it in a pipe, never a log.
         with tempfile.TemporaryFile(mode="w+") as diagnostics:
             host = subprocess.Popen(["/usr/bin/python3", "-m", "segunda_tela.usb.h264",
-                                     "--source", "evdi", "--listen", "--mode", str(mode)],
+                                     "--source", "evdi", "--listen", "--mode", str(mode), "--scale", f"{scale:g}"],
                                     env=env, stdout=subprocess.PIPE, stderr=diagnostics)
             with selectors.DefaultSelector() as selector:
                 selector.register(host.stdout, selectors.EVENT_READ)
@@ -151,7 +166,7 @@ def main():
                 "--height=280", "--ok-label=Encerrar sessão", "--filename=/dev/stdin"],
                 stdin=subprocess.PIPE, text=True)
             dialog.stdin.write(
-                f"Modo: {mode}\nCódigo de pareamento: {match[1]}\n\nNo tablet: digite o código e Conectar.\n"
+                f"Modo: {mode} — escala {scale * 100:g}%\nCódigo de pareamento: {match[1]}\n\nNo tablet: digite o código e Conectar.\n"
                 "Deixe áudio desmarcado.\nFeche esta janela para encerrar.\n")
             dialog.stdin.close()
             while host.poll() is None and dialog.poll() is None:

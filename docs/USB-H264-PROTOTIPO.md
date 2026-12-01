@@ -7,19 +7,19 @@ sessão e persiste em `~/.config/segunda-tela/usb.conf` (ou XDG_CONFIG_HOME).
 O APK com modos deve acompanhar o host; o APK do release 1200p antigo rejeita
 outros HELLOs. Preferência é somente dado, nunca shell executado.
 
-| Modo CLI | AVC High | Aspecto | Estado |
-|---|---|---|---|
-| 1920x1200@60 | 5.0 | 16:10 | Padrão; host VA novo aguarda ensaio real |
-| 1920x1080@60 | 4.2 | 16:9 | Ensaio no aparelho pendente |
-| 2560x1600@60 | 5.1 | 16:10 | Experimental; fluidez inferior no Tab S10 FE+ |
-| 2880x1800@60 | 5.2 | 16:10 | Tab S10 FE+ nativo; experimental, ensaio pendente |
-| 1280x800@60 | 4.1 | 16:10 | Modo leve; ensaio pendente |
-| 2160x1856@60 | 5.1 | 135:116 | Fold 6; experimental |
-| 1080x928@60 | 4.1 | 135:116 | Fold 6 leve; experimental |
+| Modo CLI | AVC High | Aspecto | Escala padrão | Estado |
+|---|---|---|---|---|
+| 1920x1200@60 | 5.0 | 16:10 | 100% | Padrão; host VA novo aguarda ensaio real |
+| 1920x1080@60 | 4.2 | 16:9 | 100% | Ensaio no aparelho pendente |
+| 2560x1600@60 | 5.1 | 16:10 | 150% | Experimental; fluidez inferior no Tab S10 FE+ |
+| 2880x1800@60 | 5.2 | 16:10 | 150% | Tab S10 FE+ nativo; experimental, ensaio pendente |
+| 1280x800@60 | 4.1 | 16:10 | 100% | Modo leve; ensaio pendente |
+| 2160x1856@60 | 5.1 | 135:116 | 200% | Fold 6; experimental |
+| 1080x928@60 | 4.1 | 135:116 | 100% | Fold 6 leve; experimental |
 
 Os sete EDIDs CVT-RB anunciam apenas o modo escolhido. Checksum/DTD foram
 validados em memória, inclusive 135:116; aplicar esses modos e escala HiDPI no
-COSMIC/EVDI real ainda requer ensaio autorizado. A escala fica com o usuário.
+COSMIC/EVDI real ainda requer ensaio autorizado. A escala é escolhida no seletor e aplicada pelo host só no EVDI.
 O host otimizado mantém NV12 em superfícies VAMemory entre VPP/encoder.
 **Essa alteração também afeta 1920×1200; exige ensaio real antes de substituir
 o host diário.** Apenas o driver VA AMD local foi exercitado. Não altere
@@ -177,6 +177,8 @@ novo APK; o app mantém `isFormatSupported` e `areSizeAndRateSupported`.
 No ensaio 2560×1600, o COSMIC reaplicou escala 150% à saída EVDI,
 reduzindo a área lógica para aproximadamente 1707×1067. O Surface Android
 media 2880×1800 e preservava 16:10; ampliação do conteúdo deve ser
-investigada primeiro na escala do compositor. O host agora exige escala 1.0 para esta saída e não altera a saída eDP. O ensaio inicial descrito acima foi coletado antes desta correção.
+investigada primeiro na escala do compositor. O seletor agora permite escolher a escala por modo, sem alterar a saída eDP. O ensaio inicial descrito acima usou a escala restaurada pelo compositor.
 
-O host exige escala 100% na saída EVDI da sessão, inclusive quando o COSMIC restaura 150%. Aplica o modo com `--scale 1.0` e valida o layout antes da captura. A posição e a escala do painel interno são preservadas.
+O host aplica a escala escolhida somente na saída EVDI da sessão e valida o valor antes de capturar. Preserva posição e escala do painel interno. A CLI `--scale 1|1.25|1.5|2` substitui o padrão por modo.
+
+Ensaio Fold 6 em 2160×1856/100%: Paulo relatou lentidão e desconexão após dobrar/desdobrar. O padrão agora é 200% para legibilidade. Os logs não confirmaram se a mensagem de reconexão apareceu; recuperação da dobra permanece não validada. Escala altera tamanho lógico do conteúdo, não a quantidade de pixels codificados nem garante fluidez.
