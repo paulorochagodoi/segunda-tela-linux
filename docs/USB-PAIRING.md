@@ -136,8 +136,9 @@ pair by answering `00` or a bad MAC.
   the stored id.
 - The installer upgrades the shortcut **it installed itself** (the symlink must
   point into `~/.local/share/segunda-tela-usb/<40-hex revision>/`, and the
-  desktop entry must carry `X-SegundaTela-Installer=usb` or be the exact entry
-  of the first release), so "Esquecer aparelhos" shows up in the user's
+  desktop entry must be byte-identical to one this installer wrote: the current
+  entry (it carries `X-SegundaTela-Installer=usb`) or the first release's. An
+  entry the user edited is kept), so "Esquecer aparelhos" shows up in the user's
   shortcut. The swap is atomic, older revisions stay installed for rollback, and
   any launcher or entry it did not create is refused before a single file is
   copied.

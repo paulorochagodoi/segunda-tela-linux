@@ -136,7 +136,19 @@ class DeviceStore:
             raise ValueError("id de aparelho inválido")
         return self.directory / f"{device_id}.json"
 
+    def _directory_ok(self) -> bool:
+        try:
+            info = self.directory.lstat()
+        except OSError:
+            return False
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            log.warning("diretório de aparelhos ignorado: dono ou permissões inseguros")
+            return False
+        return True
+
     def _read(self, path: Path) -> dict | None:
+        if not self._directory_ok():
+            return None
         try:
             fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
         except OSError:
@@ -347,5 +359,8 @@ def _v2(sock, op, codes, store, hello, read_exact, deadline) -> Authenticated:
     if not hmac.compare_digest(proof, auth_client_proof(key, device_id, nc, nh)):
         raise ValueError("canal chave: prova inválida")
     _send(sock, auth_host_proof(key, device_id, nc, nh) + hello, deadline)
-    store.touch(device_id)
+    try:
+        store.touch(device_id)
+    except (OSError, ValueError):  # bookkeeping only; never drop an authenticated session
+        log.warning("último uso não registrado")
     return Authenticated("paired", session_token(key, nc, nh), device_id)

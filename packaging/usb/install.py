@@ -22,15 +22,33 @@ def owns_binary(binary, data):
             and len(revision) == 40 and all(c in "0123456789abcdef" for c in revision))
 
 
+def desktop_text(executable, legacy=False):
+    """The entry as installed now, or exactly as the first release (v0.5.0) wrote it."""
+    if legacy:
+        return ('[Desktop Entry]\nType=Application\nName=Segunda Tela USB\n'
+                'Comment=Monitor USB estendido, só imagem\n'
+                f'Exec="{executable}"\nIcon=video-display\nTerminal=false\nCategories=Utility;\nActions=ChooseMode;\n'
+                '\n[Desktop Action ChooseMode]\nName=Escolher resolução\n'
+                f'Exec="{executable}" --choose-mode\n')
+    return ('[Desktop Entry]\nType=Application\nName=Segunda Tela USB\n'
+            'Comment=Monitor USB estendido, só imagem\n'
+            f'Exec="{executable}"\nIcon=video-display\nTerminal=false\nCategories=Utility;\n'
+            f'{MARKER}\nActions=ChooseMode;ForgetDevices;\n'
+            '\n[Desktop Action ChooseMode]\nName=Escolher resolução\n'
+            f'Exec="{executable}" --choose-mode\n'
+            '\n[Desktop Action ForgetDevices]\nName=Esquecer aparelhos\n'
+            f'Exec="{executable}" --forget-devices\n')
+
+
 def owns_desktop(desktop, executable):
-    """Our entry carries the marker; the first release had none, so also accept its exact Exec line."""
+    """Ours only if byte-identical to an entry this installer wrote; a user's edits are never overwritten."""
     if desktop.is_symlink() or not desktop.is_file():
         return False
     try:
-        lines = desktop.read_text().splitlines()
+        text = desktop.read_text()
     except (OSError, UnicodeDecodeError):
         return False
-    return "Name=Segunda Tela USB" in lines and (MARKER in lines or f'Exec="{executable}"' in lines)
+    return text in (desktop_text(executable), desktop_text(executable, legacy=True))
 
 
 def swap_symlink(link, target):
@@ -75,14 +93,7 @@ def main():
     binary.parent.mkdir(parents=True, exist_ok=True)
     swap_symlink(binary, target / "packaging/usb/segunda-tela-usb")
     desktop.parent.mkdir(parents=True, exist_ok=True)
-    swap_file(desktop, '[Desktop Entry]\nType=Application\nName=Segunda Tela USB\n'
-              'Comment=Monitor USB estendido, só imagem\n'
-              f'Exec="{executable}"\nIcon=video-display\nTerminal=false\nCategories=Utility;\n'
-              f'{MARKER}\nActions=ChooseMode;ForgetDevices;\n'
-              '\n[Desktop Action ChooseMode]\nName=Escolher resolução\n'
-              f'Exec="{executable}" --choose-mode\n'
-              '\n[Desktop Action ForgetDevices]\nName=Esquecer aparelhos\n'
-              f'Exec="{executable}" --forget-devices\n')
+    swap_file(desktop, desktop_text(executable))
     action = "Atalho atualizado" if replacing_binary or replacing_desktop else "Atalho"
     print(f"Instalado: {target}\n{action}: {desktop}\nNenhuma sessão foi iniciada.")
 

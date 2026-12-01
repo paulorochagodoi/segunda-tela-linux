@@ -398,7 +398,9 @@ def test_installer_upgrades_the_first_release_shortcut_without_marker(monkeypatc
     # The v0.5.0 entry had no marker or forget action.
     desktop.write_text('[Desktop Entry]\nType=Application\nName=Segunda Tela USB\n'
                        'Comment=Monitor USB estendido, só imagem\n'
-                       f'Exec="{binary}"\nIcon=video-display\nActions=ChooseMode;\n')
+                       f'Exec="{binary}"\nIcon=video-display\nTerminal=false\nCategories=Utility;\nActions=ChooseMode;\n'
+                       '\n[Desktop Action ChooseMode]\nName=Escolher resolução\n'
+                       f'Exec="{binary}" --choose-mode\n')
     _install(_bundle(tmp_path, 'new', 'd' * 40))
     assert 'd' * 40 in str(binary.resolve()) and 'ForgetDevices' in desktop.read_text()
 
@@ -432,3 +434,16 @@ def test_installer_never_replaces_a_foreign_shortcut(monkeypatch, tmp_path, fore
              os.readlink(desktop) if desktop.is_symlink() else desktop.read_text() if desktop.exists() else None)
     assert before == after
     assert not (data / ('e' * 40)).exists()  # refused before copying anything
+
+
+@pytest.mark.parametrize('marked', [False, True])
+def test_installer_keeps_a_user_edited_desktop_entry(monkeypatch, tmp_path, marked):
+    home, binary, desktop = _home(monkeypatch, tmp_path)
+    _install(_bundle(tmp_path, 'a', 'a' * 40))
+    text = desktop.read_text().replace('Icon=video-display', 'Icon=meu-icone')
+    if not marked:
+        text = text.replace('X-SegundaTela-Installer=usb\n', '')
+    desktop.write_text(text)
+    with pytest.raises(SystemExit, match='Atalho já existe'):
+        _install(_bundle(tmp_path, 'b', 'b' * 40))
+    assert desktop.read_text() == text and 'a' * 40 in str(binary.resolve())

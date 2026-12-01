@@ -318,3 +318,18 @@ def test_every_label_gives_a_distinct_mac():
               pairing.L_AUTH_C, pairing.L_AUTH_H, pairing.L_SESSION]
     assert len({pairing.mac(bytes(32), label, bytes(16)) for label in labels}) == len(labels)
     assert all(len(label) <= pairing.LABEL_BYTES for label in labels)
+
+
+def test_touch_failure_does_not_drop_an_authenticated_session(codes, store, monkeypatch):
+    _, (device_id, key, _) = enroll(codes, store)
+    monkeypatch.setattr(store, "touch", lambda *a, **k: (_ for _ in ()).throw(OSError("disk full")))
+    auth, token = run_host(codes, store, client_auth(device_id, key))
+    assert auth.kind == "paired" and auth.token == token
+
+
+def test_insecure_devices_directory_is_ignored(codes, store):
+    _, (device_id, key, _) = enroll(codes, store)
+    os.chmod(store.directory, 0o755)
+    assert store.key_for(device_id) is None and store.list() == []
+    auth, client = run_host(codes, store, client_auth(device_id, key))
+    assert isinstance(auth, ValueError) and client == pairing.REJECT
