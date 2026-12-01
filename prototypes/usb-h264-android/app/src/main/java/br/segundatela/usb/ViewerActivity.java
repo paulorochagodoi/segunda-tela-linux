@@ -27,6 +27,8 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 public final class ViewerActivity extends Activity implements SurfaceHolder.Callback {
+    private static final String STATE_RECONNECT = "session_needs_reconnect";
+    private boolean reconnectRequired;
     private Surface surface;
     private UsbReceiver receiver;
     private TextView status;
@@ -44,6 +46,8 @@ public final class ViewerActivity extends Activity implements SurfaceHolder.Call
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        reconnectRequired = state != null && state.getBoolean(STATE_RECONNECT, false);
+        Log.i(UsbReceiver.TAG, "Activity criada; reconexão pendente=" + reconnectRequired);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         screen = new LinearLayout(this);
         screen.setBackgroundColor(Color.BLACK);
@@ -62,7 +66,11 @@ public final class ViewerActivity extends Activity implements SurfaceHolder.Call
         disconnect = new Button(this);
         disconnect.setText(R.string.disconnect);
         disconnect.setEnabled(false);
-        disconnect.setOnClickListener(view -> stopReceiver());
+        disconnect.setOnClickListener(view -> {
+            reconnectRequired = false;
+            surfaceInterrupted = false;
+            stopReceiver();
+        });
         controls.addView(token, new LinearLayout.LayoutParams(0, -2, 1));
         controls.addView(connect);
         controls.addView(disconnect);
@@ -81,7 +89,7 @@ public final class ViewerActivity extends Activity implements SurfaceHolder.Call
         status.setTextColor(Color.WHITE);
         status.setLines(2);
         status.setEllipsize(TextUtils.TruncateAt.END);
-        status.setText(R.string.awaiting_usb);
+        status.setText(reconnectRequired ? R.string.session_interrupted : R.string.awaiting_usb);
         screen.addView(status);
         // Size from the validated HELLO; touch only toggles local controls.
         FrameLayout frame = new FrameLayout(this) {
@@ -126,6 +134,7 @@ public final class ViewerActivity extends Activity implements SurfaceHolder.Call
         }
         connect.setEnabled(false);
         disconnect.setEnabled(true);
+        reconnectRequired = true;
         enteredForSession = false;
         surfaceInterrupted = false;
         token.setText("");
@@ -213,6 +222,8 @@ public final class ViewerActivity extends Activity implements SurfaceHolder.Call
 
     @Override public void onConfigurationChanged(Configuration configuration) {
         super.onConfigurationChanged(configuration);
+        Log.i(UsbReceiver.TAG, "Configuração alterada: densityDpi=" + configuration.densityDpi
+                + " boundsDp=" + configuration.screenWidthDp + "x" + configuration.screenHeightDp);
         // Rotation/folding changes available bounds, not the host's wire mode.
         videoFrame.requestLayout();
     }
@@ -228,7 +239,19 @@ public final class ViewerActivity extends Activity implements SurfaceHolder.Call
         stopReceiver();
     }
 
+    @Override protected void onSaveInstanceState(Bundle state) {
+        // Persist only an interruption flag. Never save pairing codes, sockets or audio state.
+        state.putBoolean(STATE_RECONNECT, reconnectRequired);
+        super.onSaveInstanceState(state);
+    }
+
     @Override protected void onStop() {
+        if (receiver != null && reconnectRequired) {
+            surfaceInterrupted = true;
+            status.setText(R.string.session_interrupted);
+            setViewingMode(false);
+            Log.i(UsbReceiver.TAG, "Activity parada com sessão: reconecte após retornar");
+        }
         stopReceiver();
         super.onStop();
     }

@@ -59,14 +59,16 @@ pendentes. Não trocar host/atalho/symlink/APK em uso para preparar o release.
 
 - Linux: `segunda-tela-usb-linux-<12 dígitos SHA>.tar.gz`, contém SOURCE_COMMIT.
 - APK distribuído como `segunda-tela-usb-android-debug.apk`, gerado na etapa C
-  após subir para 0.3 (3), com o modo nativo 2880×1800. Substitui o
+  após subir para 0.4 (4), com recuperação explícita de sessão após recriação
+  da Activity e o modo nativo 2880×1800. Substitui o 0.3 (3), que aceita
+  o modo nativo mas perde o aviso de reconexão na dobra, além do
   0.2 (2) de b123386 (`7f48462d…`), que recusa o modo nativo, e o 0.1 (1),
-  SHA256 `66f1429fb8757d63267c305e9332825fb641692d274f3fb444d0acef8eae0310`.
+  SHA256 `038633eb64ddd136228b9fdf7951526f8d9c69b35d62219dfa9be2332184a39e`.
   O código Android é o da etapa A; só `versionName`/`versionCode` mudaram.
 - `SHA256SUMS` e `BUILD-INFO.txt` registram o commit de origem do tar.gz e do
   APK, a árvore Git Android e os comandos/evidências. Se a árvore Android mudar,
   reconstruir/revisar e registrar outro hash antes de publicar.
-- APK debug, versionName 0.3/versionCode 3, pacote `br.segundatela.usb`, Android 11+,
+- APK debug, versionName 0.4/versionCode 4, pacote `br.segundatela.usb`, Android 11+,
   sem ABI nativa. Certificado SHA256
   `bfc088d36ebd0f5a3bdf86ed6d0aec15b87001c7fa962a222742ce4d1d88791b`.
   Sem assinatura/canal de produção. O APK antigo de 1200p fixo é a versão 0.1.
@@ -86,4 +88,8 @@ reproduzível, SOURCE_COMMIT, APK canônico/assinatura e checksums.
 
 O host aplica a escala escolhida somente na saída EVDI da sessão e valida o valor antes de capturar. Preserva posição e escala do painel interno. A CLI `--scale 1|1.25|1.5|2` substitui o padrão por modo.
 
-Ensaio Fold 6 em 2160×1856/100%: Paulo relatou lentidão e desconexão após dobrar/desdobrar. O padrão agora é 200% para legibilidade. Os logs não confirmaram se a mensagem de reconexão apareceu; recuperação da dobra permanece não validada. Escala altera tamanho lógico do conteúdo, não a quantidade de pixels codificados nem garante fluidez.
+Ensaio Fold 6 em 2160×1856/100%: Paulo relatou lentidão e desconexão após dobrar/desdobrar. O padrão agora é 200% para legibilidade. Os relato posterior confirmou que voltou à tela inicial sem aviso; recuperação da dobra permanece não validada. Escala altera tamanho lógico do conteúdo, não a quantidade de pixels codificados nem garante fluidez.
+
+APK 0.4 (4) trata mudança de densidade junto de orientação/tamanho. Se o Android ainda recriar a Activity, restaura um aviso pedindo reconexão. Salva somente um booleano, sem código de pareamento nem reconexão automática. Não promete manter o stream vivo durante a dobra; o novo comportamento ainda requer ensaio no Fold. Referência: [mudanças de configuração Android](https://developer.android.com/guide/topics/resources/runtime-changes).
+
+Migração: preferências antigas sem entradas de escala adotam o padrão por modo, inclusive com «sem perguntar» ligado: 2560×1600/2880×1800 passam a 150% e 2160×1856 a 200%. Para mudar, use «Escolher resolução». Valores manuais fora da lista tornam a preferência inválida e reabrem o seletor; o arquivo original não é executado.

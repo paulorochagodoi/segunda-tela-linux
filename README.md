@@ -99,7 +99,7 @@ chosen source if Android asks), or, after USB debugging authorization:
 adb install -r segunda-tela-usb-android-debug.apk
 ```
 
-The candidate is a **debug-signed APK**, versionName `0.3`, versionCode `3`,
+The candidate is a **debug-signed APK**, versionName `0.4`, versionCode `4`,
 package `br.segundatela.usb`, with no native ABI-specific libraries. There is
 no production signing/update channel yet. If Android rejects an update with
 a different signing certificate, keep the current installation until you
@@ -260,4 +260,6 @@ licenses. Independent project, not affiliated with Samsung or DisplayLink.
 
 The host applies the selected scale only to its owned EVDI output and validates it before capture. The internal panel position and scale are preserved. CLI `--scale 1|1.25|1.5|2` overrides the per-mode default.
 
-Fold 6 rehearsal at 2160×1856/100% was reported slow and disconnected after folding/unfolding. The default is now 200% for readability. Logs did not establish whether the app showed the reconnect message; folding recovery remains unvalidated. Scaling changes logical content size, not the encoded pixel count or guaranteed frame rate.
+Fold 6 rehearsal at 2160×1856/100% was reported slow and disconnected after folding/unfolding. The default is now 200% for readability. A later user report confirmed the app returned to its initial screen without a reconnect message; folding recovery remains unvalidated. Scaling changes logical content size, not the encoded pixel count or guaranteed frame rate.
+
+APK 0.4 (4) handles density changes alongside orientation/size changes. If Android nevertheless recreates the Activity, it restores an interruption notice asking to reconnect. Only a boolean is saved; pairing codes and automatic reconnection are not retained. This is a recovery fallback, not a claim that a live stream survives folding. Real Fold verification of this fix is still pending. See [Android configuration changes](https://developer.android.com/guide/topics/resources/runtime-changes).

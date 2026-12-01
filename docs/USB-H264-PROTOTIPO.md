@@ -181,4 +181,6 @@ investigada primeiro na escala do compositor. O seletor agora permite escolher a
 
 O host aplica a escala escolhida somente na saída EVDI da sessão e valida o valor antes de capturar. Preserva posição e escala do painel interno. A CLI `--scale 1|1.25|1.5|2` substitui o padrão por modo.
 
-Ensaio Fold 6 em 2160×1856/100%: Paulo relatou lentidão e desconexão após dobrar/desdobrar. O padrão agora é 200% para legibilidade. Os logs não confirmaram se a mensagem de reconexão apareceu; recuperação da dobra permanece não validada. Escala altera tamanho lógico do conteúdo, não a quantidade de pixels codificados nem garante fluidez.
+Ensaio Fold 6 em 2160×1856/100%: Paulo relatou lentidão e desconexão após dobrar/desdobrar. O padrão agora é 200% para legibilidade. Os relato posterior confirmou que voltou à tela inicial sem aviso; recuperação da dobra permanece não validada. Escala altera tamanho lógico do conteúdo, não a quantidade de pixels codificados nem garante fluidez.
+
+APK 0.4 (4) trata mudança de densidade junto de orientação/tamanho. Se o Android ainda recriar a Activity, restaura um aviso pedindo reconexão. Salva somente um booleano, sem código de pareamento nem reconexão automática. Não promete manter o stream vivo durante a dobra; o novo comportamento ainda requer ensaio no Fold. Referência: [mudanças de configuração Android](https://developer.android.com/guide/topics/resources/runtime-changes).
