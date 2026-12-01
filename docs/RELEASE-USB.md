@@ -1,57 +1,83 @@
-# Candidato USB — proposta v0.4.0-usb-preview.1
+# Candidato: seleção de resolução USB — tag a definir pelo CTO
 
-Estado: preparar/revisar; **não publicado**. Não existe release anterior no
-momento da preparação. A tag é uma proposta e não foi criada. O CTO decide
-publicação e alvo da tag após revisão/merge; não apontar a uma revisão que
-difira da origem dos artefatos sem reconstruí-los e atualizar seus hashes.
+Estado: código preparado/revisado em etapas; **não publicado**. O release
+anterior `v0.4.0-usb-preview.1` usa1200p fixo. Merge/tag/publicação ficam com
+CTO após os ensaios autorizados; nenhum script deste candidato atualiza a
+instalação viva automaticamente.
 
 ## Notas propostas
 
-- Primeiro pacote Linux USB H.264 com launcher e instalador por usuário,
-  independente de checkout/caminhos pessoais. Arquivo `.tar.gz` de fontes,
-  destinado ao Linux x86_64 com COSMIC Wayland, EVDI/libevdi e encoder VA.
-- APK Android 11+ de depuração, pacote `br.segundatela.usb`, versão 0.1 (1),
-  sem ABI nativa específica. Não é assinatura de produção; manter compatibilidade
-  de certificado nas atualizações.
-- Monitor estendido fixo 1920×1200, 60 Hz configurados, imagem 16:10, pareamento
-  de 8 dígitos e tela cheia. Uso prolongado relatado por Paulo no Tab S10 FE;
-  não constitui medição de fps sustentados.
-- Reinício imediato após encerrar não confunde TIME_WAIT com host ativo;
-  o probe reutiliza endereço, mas continua recusando LISTEN existente. Atalho
-  trata escapes de caminhos especiais; código passa ao Zenity por stdin,
-  sem aparecer no argv.
-- Só imagem no fluxo principal. Áudio, VNC e Miracast seguem experimentais.
-  Seleção de resolução continua futura (#4).
+- Seleção antes da sessão por `zenity --list`, último modo pré-selecionado,
+  preferência persistente e opção **Usar o último sem perguntar**. Essa opção
+  reutiliza o último salvo indicado, não uma nova linha destacada. Confirmar
+  **Usar este modo** salva a seleção e volta a perguntar nas próximas vezes.
+- Preferência de dados em `$XDG_CONFIG_HOME/segunda-tela/usb.conf` (padrão
+  `~/.config/segunda-tela/usb.conf`), mode e skip_prompt, validação fechada e
+  gravação atômica0600. Inválida → padrão com seleção. Cancelar preserva arquivo
+  e não inicia ADB/host. Arquivo é salvo ao confirmar, antes de conectar.
+- `--choose-mode` e ação **Escolher resolução** no novo atalho permitem
+  mudar/reabilitar seleção. Sessão ativa/porta ocupada bloqueiam antes da
+  seleção, sem alterar a configuração. Não há troca de resolução ao vivo.
+- O pacote Linux segue `.tar.gz` de fontes, instalador por usuário sem sudo,
+  Python3.10+, COSMIC Wayland/EVDI/libevdi/GStreamer VA/ADB/Zenity do sistema.
+  Arquitetura de uso validada anteriormente:x86_64. Outros desktops/VA drivers
+  não provados. Instalador continua recusando sobrescrever atalhos existentes;
+  conserva preferências externas ao pacote.
 
-## Artefatos esperados
+| Modo | AVC High | Aspecto | Situação |
+|---|---|---|---|
+| 1920×1200@60 | 5.0 | 16:10 | Padrão; novo host ainda exige ensaio real |
+| 1920×1080@60 | 4.2 | 16:9 | Aparelho não ensaiado |
+| 2560×1600@60 | 5.1 | 16:10 | Experimental; ensaio real pendente |
+| 1280×800@60 | 4.1 | 16:10 | Leve; aparelho não ensaiado |
+| 2160×1856@60 | 5.1 | 135:116 | Fold 6; experimental |
+| 1080×928@60 | 4.1 | 135:116 | Fold 6 leve; experimental |
 
-- `segunda-tela-usb-linux-<12 dígitos SHA>.tar.gz`
-- `segunda-tela-usb-android-debug.apk`
-- `SHA256SUMS` com os dois arquivos
-- `BUILD-INFO.txt`: commit completo, árvore Android, comandos/ferramentas,
-  limitações e fingerprint do certificado. Não incluir chaves privadas,
-  códigos de pareamento ou logs da sessão de uso.
+APK recebe W/H/FPS do HELLO, valida lista, formato/nível e capacidade por
+hardware. Imagem se encaixa pela proporção sem crop. Configuração/rotação
+recalcula bounds; Surface perdida exige reconectar. Dobra no Fold não ensaiada.
+O APK antigo rejeita modos diferentes de1200p: atualizar host/APK de forma
+coordenada. Toque só mostra controles; não há entrada remota neste modo.
+Áudio segue experimental, sem uso/túnel5902 no launcher.
 
-Gerar ambos do mesmo commit limpo. O arquivo Linux contém `SOURCE_COMMIT`.
-O APK não embute SHA; a origem é atestada pelo build e manifesto externo.
-O versionName Android e a versão Python legada não são a tag deste candidato.
-O pacote inclui LICENSE/NOTICE; dependências de sistema não são redistribuídas.
+## Evidência e bloqueio de troca da sessão de uso
+
+A rota local otimizada (bola desacoplada, VPP+encoder VA e socketpair) chegou
+a aproximadamente60 AUs/s nos modos grandes em1800 quadros; baseline1200p
+preservado. O antigo33–34/s era resultado do ensaio serial, sem demonstrar teto
+fixo do produto. São AUs produzidas/validadas, não apresentação no Android;
+GPU era medida global/compartilhada. Não prometer60fps sustentados no tablet.
+
+**VAMemory altera também o caminho EVDI1920×1200 diário. É obrigatório ensaio
+real autorizado antes de substituir o host em uso.** Só o driver VA AMD local
+foi exercitado; não se prova outro driver. Aplicação dos EDIDs (incluindo os
+CVT-RB135:116), HiDPI, captura/guard, cabo, decoder/painel e dobra continuam
+pendentes. Não trocar host/atalho/symlink/APK em uso para preparar o release.
+
+## Artefatos e origem
+
+- Linux: `segunda-tela-usb-linux-<12 dígitos SHA>.tar.gz`, contém SOURCE_COMMIT.
+- APK canônico registrado da etapa A: `segunda-tela-usb-modes-A-debug.apk`,
+  SHA256 `aeb6a4e19991625cd97679f200ae2266ceffbb592dfa4d494b86286f062a5bc9`,
+  build fonte `7be70b464b8ad4c4c008a9ffa0d854843191d41d`.
+- `SHA256SUMS` e `BUILD-INFO.txt` registram separadamente commit Linux e origem
+  do APK, árvore Git Android idêntica e comandos/evidências. Não afirmar que o
+  APK foi reconstruído no commit Linux novo. Se a árvore Android mudar,
+  reconstruir/revisar e registrar outro hash antes de publicar.
+- APK debug, versionName0.1/versionCode1, pacote `br.segundatela.usb`, Android11+,
+  sem ABI nativa. Certificado SHA256
+  `bfc088d36ebd0f5a3bdf86ed6d0aec15b87001c7fa962a222742ce4d1d88791b`.
+  Sem assinatura/canal de produção. A versão0.1 sozinha não identifica os modos.
+
+Manter o APK registrado, mesmo se outro build da mesma árvore gerar ZIP
+byte-diferente. Publicar hash do arquivo efetivamente distribuído; não incluir
+chaves de assinatura, códigos de pareamento ou logs da sessão real.
 
 ## Verificação isolada
 
-1. Build Android `assembleDebug` e `lintDebug` offline com ferramentas existentes.
-2. `apksigner verify --verbose --print-certs` no APK, registrar fingerprint.
-3. Testes unitários USB/EVDI/layout sem rede real, tela ou dispositivos.
-4. Extrair Linux em temporário; executar instalador com HOME e XDG_DATA_HOME
-   temporários, verificar atalho, importação e `--help` do launcher. Não
-   iniciar sessão. Testar recusa de sobrescrita e paths com espaços.
-5. Simular ADB/host/Zenity em testes; verificar que falhas não removem túnel
-   alheio e que host/janela encerrados são apenas os criados pelo launcher.
-6. Repetir build Linux em outro diretório e comparar SHA256; conferir conteúdo,
-   SOURCE_COMMIT, ausência de caminhos pessoais e material sensível.
-
-O teste isolado não comprova instalação em distro limpa, encoder em outra
-GPU, decoder em outro tablet, integração real do novo launcher nem taxa de
-quadros. Nenhum setup EVDI, APK, tela, rede real ou sessão em uso deve ser
-alterado nesta preparação. O teste de uso anterior validou o caminho de
-vídeo, não este empacotador novo.
+Testar preferência válida/inválida, Cancelar, reutilização, seleção forçada,
+recusa por porta ativa, passagem do modo ao host e cleanup; ADB/Zenity/host
+simulados. Instalar pacote somente em HOME/XDG temporários, conferir ambas as
+ações do `.desktop`, caminhos especiais, help/import e preferência fora do
+pacote. Nenhum comando de uso real durante essa checagem. Verificar tar
+reproduzível, SOURCE_COMMIT, APK canônico/assinatura e checksums.

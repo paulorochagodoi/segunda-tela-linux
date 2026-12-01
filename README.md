@@ -5,13 +5,19 @@
 Use an Android tablet as an **extended Linux monitor over a USB cable**.
 The current daily-use path captures an EVDI virtual monitor, encodes H.264
 with GStreamer VA, and displays it in the project's Android app.
-The fixed mode is **1920×1200 at a configured 60 Hz**, landscape 16:10,
-video only. Input stays on the Linux computer.
+Choose a resolution before connecting; the default is **1920×1200 at a
+configured 60 Hz**, landscape 16:10, video only. Input stays on the Linux computer.
 
 Paulo reported prolonged, successful use on a **Galaxy Tab S10 FE**, including
 an image filling the tablet without black bars. This is user validation of
 that setup, **not a measurement or guarantee of sustained 60 presented fps**.
 The project remains an early, hardware-dependent implementation.
+
+This branch prepares resolution selection. Published `v0.4.0-usb-preview.1`
+uses fixed 1200p. The new host also changes VA memory handling in **all modes,
+including 1200p**: it still needs an authorized real-device test before
+replacing a daily-use installation. Only the local AMD VA driver has been
+exercised; other VA drivers and the Fold 6 remain unproven.
 
 ## Compatibility and prerequisites
 
@@ -20,7 +26,7 @@ The project remains an early, hardware-dependent implementation.
   Other desktops, X11, ARM Linux and other Android models are not validated.
 - Python **3.10+** at `/usr/bin/python3`, system PyGObject (`gi`), GStreamer
   1.x with `appsrc`, `appsink`, `vapostproc`, `vah264enc`, and `h264parse`.
-  A working VA driver/GPU must encode **H.264 High 5.0, 1920×1200p60**.
+  A working VA driver/GPU must encode **H.264 High at the selected mode/level** (default 5.0, 1920×1200p60).
   There is no software encoder fallback in this USB path.
 - EVDI kernel module compatible with the running kernel, matching **libevdi**,
   an available EVDI DRM device, and user access to that device. Secure Boot
@@ -106,11 +112,15 @@ Do not install/update while using the tablet as a monitor.
    authorization. Ensure the APK and Linux prerequisites are installed.
 2. Open **Segunda Tela USB** from the Linux application menu, or run
    `~/.local/bin/segunda-tela-usb` from a terminal in your COSMIC session.
-3. The launcher creates an ADB reverse tunnel for **5901**, opens the Android
+3. Choose a mode in the resolution list. The last saved mode is preselected.
+   **Usar este modo** saves that selection and asks again next launch.
+   **Usar o último sem perguntar** uses the last saved mode shown in the dialog
+   (not a newly highlighted row) and skips the list on later launches.
+   Cancel starts no host or ADB operation. The launcher then creates an ADB reverse tunnel for **5901**, opens the Android
    app and displays a fresh **8-digit pairing code on Linux**. Enter it in
    the tablet app, leave **audio unchecked**, and tap **Conectar**.
 4. The host creates the EVDI output after authentication and asks COSMIC for
-   1920×1200/60, extended to the right of the built-in eDP panel. Move windows
+   the selected mode, extended to the right of the built-in eDP panel. Move windows
    onto it with the Linux mouse/keyboard. Keep the tablet in landscape.
 5. Receiving video enters fullscreen. Tap the image or use Android Back to
    show controls; **Tela cheia** hides them again. Edge gestures reveal system
@@ -128,13 +138,63 @@ launcher errors and host diagnostics go to stderr; pairing codes are not
 persisted in launcher logs or passed as Zenity command-line arguments; the
 code window reads a private stdin pipe. Do not share codes or capture them in reports.
 
+## Resolution and preference
+
+| Mode | AVC High | Aspect | Validation/status |
+|---|---|---|---|
+| 1920×1200@60 | 5.0 | 16:10 | Default; earlier daily-use path validated, new VA host real test pending |
+| 1920×1080@60 | 4.2 | 16:9 | Local tests only; device test pending |
+| 2560×1600@60 | 5.1 | 16:10 | Experimental; real-device test pending |
+| 1280×800@60 | 4.1 | 16:10 | Light mode; device test pending |
+| 2160×1856@60 | 5.1 | 135:116 | Fold 6 internal screen; experimental, device test pending |
+| 1080×928@60 | 4.1 | 135:116 | Fold 6 light mode; experimental, device test pending |
+
+The optimized local synthetic route reached approximately 60 validated AUs/s
+at the two largest modes over 1800 frames. These are encoded frames through a
+local socket, not proof of EVDI/USB/Android presentation at 60 fps. The older
+33–34/s result came from serialized synthetic generation; it is not a fixed
+product ceiling. GPU figures were shared/global, not per-encoder utilization.
+Bitrate target remains 14 Mbit/s in every mode. No real-route performance is
+promised for these experimental modes.
+
+Preferences are plain data at `$XDG_CONFIG_HOME/segunda-tela/usb.conf`
+(default `~/.config/segunda-tela/usb.conf`):
+
+```ini
+mode=1920x1200@60
+skip_prompt=false
+```
+
+Only the six modes and `true`/`false` are accepted; the file is never executed.
+An invalid/old preference falls back to the default and shows the list.
+Confirmed choices are saved atomically, with file permissions 0600, before
+connecting; they persist even if the tablet is unavailable. Automatic reuse
+writes nothing. To choose again, use **Escolher resolução** in the application's
+shortcut actions (where supported), or:
+
+```sh
+~/.local/bin/segunda-tela-usb --choose-mode
+```
+
+Confirm **Usar este modo** to re-enable the list next time. Cancel leaves the
+saved preference unchanged. An existing active session/occupied port is refused
+before selection, so configuration is not changed during live use. End the old
+session deliberately before changing modes. Install the matching multi-mode APK
+when coordinating an upgrade: the older APK rejects non-1200p HELLOs, even
+though both builds currently display version `0.1`.
+
+Fold resizing/rotation refits the image; if Android destroys the video Surface,
+the app closes cleanly and asks to reconnect. Folding/unfolding and decoder
+support still need testing on the actual Fold. COSMIC HiDPI scaling remains a
+user setting and is not changed by mode selection.
+
 ## Limits and troubleshooting
 
 - **60 Hz is a configured mode**, not proof of delivered/displayed fps.
   Capture, GPU, decoder and compositor can reduce cadence. No sustained-fps,
   optical-latency or audio-sync acceptance is claimed by this release.
-- Resolution is fixed at 1920×1200. A different tablet aspect ratio can show
-  bars. Resolution selection is **future work: [issue #4](https://github.com/paulorochagodoi/segunda-tela-linux/issues/4)**.
+- Mode changes apply on the next session only. A different tablet aspect ratio
+  can show bars; the app fits without cropping. Modes and validation are listed below.
 - The current host may reposition the internal eDP display to `(0,0)` while
   extending EVDI to its right. Other multi-monitor arrangements are unvalidated.
   Changing output layout during capture invalidates the session and requires
@@ -177,7 +237,10 @@ The APK alone does not embed a Git SHA. Publish the full commit, APK SHA256,
 signing certificate fingerprint and build evidence alongside both artifacts.
 `--offline` fails if build dependencies were not provisioned beforehand.
 [Release preparation notes](docs/RELEASE-USB.md) describe the candidate and
-checks. Hardware testing must be separately coordinated.
+checks. Hardware testing must be separately coordinated. For the prepared candidate,
+maintainers retain the registered APK from A while the Android source tree
+remains identical; its original build commit and hash are recorded separately
+from the Linux bundle commit in the release notes.
 
 ## Other experimental paths
 

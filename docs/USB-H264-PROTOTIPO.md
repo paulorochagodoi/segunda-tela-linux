@@ -1,4 +1,28 @@
-# Protótipo USB H.264 a 1920×1200
+# USB H.264 com modo selecionável
+
+
+O padrão é 1920×1200@60, só imagem. A seleção do launcher acontece antes da
+sessão e persiste em `~/.config/segunda-tela/usb.conf` (ou XDG_CONFIG_HOME).
+`--choose-mode` força a lista novamente. Não há troca de resolução ao vivo.
+O APK com modos deve acompanhar o host; o APK do release 1200p antigo rejeita
+outros HELLOs. Preferência é somente dado, nunca shell executado.
+
+| Modo CLI | AVC High | Aspecto | Estado |
+|---|---|---|---|
+| 1920x1200@60 | 5.0 | 16:10 | Padrão; host VA novo aguarda ensaio real |
+| 1920x1080@60 | 4.2 | 16:9 | Ensaio no aparelho pendente |
+| 2560x1600@60 | 5.1 | 16:10 | Experimental; ensaio real pendente |
+| 1280x800@60 | 4.1 | 16:10 | Modo leve; ensaio pendente |
+| 2160x1856@60 | 5.1 | 135:116 | Fold 6; experimental |
+| 1080x928@60 | 4.1 | 135:116 | Fold 6 leve; experimental |
+
+Os seis EDIDs CVT-RB anunciam apenas o modo escolhido. Checksum/DTD foram
+validados em memória, inclusive 135:116; aplicar esses modos e escala HiDPI no
+COSMIC/EVDI real ainda requer ensaio autorizado. A escala fica com o usuário.
+O host otimizado mantém NV12 em superfícies VAMemory entre VPP/encoder.
+**Essa alteração também afeta 1920×1200; exige ensaio real antes de substituir
+o host diário.** Apenas o driver VA AMD local foi exercitado. Não altere
+host/atalho/APK em uso durante desenvolvimento.
 
 O host Linux captura a saída estendida com EVDI e usa GStreamer com
 `vapostproc` e `vah264enc`. O receptor Android seleciona um decodificador
@@ -24,7 +48,9 @@ PYTHONPATH=src /usr/bin/python3 -m segunda_tela.usb.h264 --frames 600 --realtime
 
 O primeiro mede a vazão máxima da rota e o segundo mede a cadência com fonte
 de 60 Hz. A validação local confere 600 unidades H.264 (AUs), sequência, timestamps
-crescentes, perfil High nível 5.0 no SPS, PPS e marcador de fim. Uma AU
+crescentes, perfil High e nível exato do modo no SPS, PPS e marcador de fim. O padrão
+usa 5.0; os dois modos leves negociam 4.0/4.1 no VA e declaram 4.1 no socket,
+sem reduzir níveis nem alterar perfil/dimensões/sintaxe. Uma AU
 carrega um quadro codificado. O encoder não usa quadros B. A vazão informada
 é a do vídeo produzido. A vazão física do cabo será medida no tablet.
 A base USB contém a captura RGBx e o acesso aos quadros com dano,
@@ -41,7 +67,8 @@ gradle -p prototypes/usb-h264-android :app:assembleDebug :app:lintDebug
 O APK de depuração sai em
 `prototypes/usb-h264-android/app/build/outputs/apk/debug/app-debug.apk`.
 O receptor requer Android 11 ou superior. Ele pede ao sistema uma camada de
-60 Hz e testa o suporte anunciado pelo decoder a 1920×1200p60 High 5.0.
+a taxa anunciada no HELLO e testa formato/nível e
+`areSizeAndRateSupported(W,H,FPS)` no decoder por hardware.
 A frequência real do painel e a capacidade do decoder precisam ser medidas.
 
 ## Visualização no tablet
@@ -51,17 +78,33 @@ as estatísticas e as barras do sistema. Toque no vídeo ou use Voltar para
 mostrar os controles. O botão **Tela cheia** permite retornar à visualização.
 Um gesto na borda revela temporariamente as barras do Android.
 
-A imagem usa 1920×1200 (16:10), o mesmo aspecto do eDP do notebook e do
-Tab S10 FE em landscape (2880×1800). O SurfaceView preenche a tela sem
-letterbox quando o aspecto bate; se sobrar faixa, encaixa sem cortar.
-O receptor também usa fundo preto ao mostrar os controles.
+O encaixe usa W/H do HELLO: preenche quando a proporção bate e usa barras,
+sem crop, quando difere. No padrão 1920×1200, o Tab S10 FE landscape mantém
+16:10. Nos modos Fold a proporção é 135:116. Rotação/mudanças de tamanho
+remeasurem o vídeo; se Android destruir a superfície, encerra de forma
+controlada e pede reconexão. Dobra/decoder do Fold ainda não foram ensaiados.
+O toque só alterna controles; não envia coordenadas ao Linux. Mouse do Linux
+é roteado pelo compositor. O fundo dos controles permanece preto.
 
-## Validação no Galaxy Tab S10 FE
+## Resultado sintético e limite de interpretação
+
+No pipeline serial antigo, os modos 2560×1600/2160×1856 produziram 33–34 AUs/s.
+O baseline 1200p produziu 59,99/s. Com NV12 em VA e geração da bola desacoplada
+por fila de 2 buffers, ambos os modos grandes produziram 59,97/s em 1800 quadros;
+o Revisor também observou aproximadamente 60/s independentemente. Isso
+comprova viabilidade da rota local de processamento para esses padrões,
+sem fixar teto de 33/s na rota real, nem provar 60 fps no tablet.
+A fila extra é somente do sintético: EVDI já tem feeder/appsrc limitados.
+CPU pertence ao processo; GPU amostrada é global/compartilhada. Bitrate alvo
+permanece 14Mbit/s em todos os modos. Outros drivers, captura real, guard de
+layout, cabo e apresentação Android continuam sem validação nesta mudança.
+
+## Validação no Galaxy Tab S10 FE (somente com autorização)
 
 1. Com autorização para instalar e testar, desbloqueie o tablet, coloque-o
    na horizontal, instale o APK e confirme a conexão USB. Configure o túnel temporário com
    `adb reverse --no-rebind tcp:5901 tcp:5901` e inicie no Linux
-   `PYTHONPATH=src /usr/bin/python3 -m segunda_tela.usb.h264 --source evdi --listen`.
+   `PYTHONPATH=src /usr/bin/python3 -m segunda_tela.usb.h264 --source evdi --listen --mode 1920x1200@60`.
    Digite o código temporário de 8 dígitos no app. O servidor escuta só em
    `127.0.0.1` e o app se conecta só ao loopback do tablet. A porta não é a do
    VNC. O Linux aceita até 8 tentativas inválidas por sessão antes de encerrar

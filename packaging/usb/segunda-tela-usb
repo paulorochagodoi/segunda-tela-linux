@@ -1,5 +1,6 @@
 #!/usr/bin/python3
 """Launch one video-only USB desktop session; never adopt another host."""
+import argparse
 import fcntl
 import os
 from pathlib import Path
@@ -14,6 +15,57 @@ import tempfile
 import time
 
 
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src"))
+from segunda_tela.usb.preferences import Preferences, load_preferences, preferences_path, save_preferences
+from segunda_tela.usb.video_mode import MODES, parse_mode
+
+REUSE_LAST = "Usar o último sem perguntar"
+
+
+def choose_mode(force=False):
+    path = preferences_path()
+    saved, warning = load_preferences(path)
+    if warning:
+        print(warning, file=sys.stderr)
+    if saved.skip_prompt and not force:
+        return saved.mode
+    notes = {
+        "1920x1200@60": "Padrão; nova versão aguarda ensaio real",
+        "1920x1080@60": "16:9; não ensaiado no aparelho",
+        "2560x1600@60": "Experimental; ensaio real pendente",
+        "1280x800@60": "Modo leve; não ensaiado no aparelho",
+        "2160x1856@60": "Fold 6 — experimental; ensaio real pendente",
+        "1080x928@60": "Fold 6 leve — experimental; ensaio real pendente",
+    }
+    command = ["zenity", "--list", "--radiolist", "--title=Segunda Tela USB — Resolução",
+               "--width=850", "--height=420", "--column=Selecionar", "--column=ID",
+               "--column=Resolução", "--column=Observação", "--hide-column=2", "--print-column=2",
+               "--ok-label=Usar este modo", "--cancel-label=Cancelar", "--extra-button=" + REUSE_LAST,
+               "--text=Escolha antes de iniciar. 60 Hz configurados não garantem 60 fps.\n"
+               + f"Último salvo: {saved.mode}. Modos experimentais precisam de ensaio no aparelho."]
+    for mode in MODES:
+        command += ["TRUE" if mode == saved.mode else "FALSE", str(mode),
+                    f"{mode.width}×{mode.height} — {mode.fps} Hz", notes[str(mode)]]
+    result = subprocess.run(command, capture_output=True, text=True)
+    value = result.stdout.strip()
+    # Zenity prints the extra-button label; its exit status is configurable
+    # via ZENITY_EXTRA/DIALOG_EXTRA. Match the explicit action before Cancel.
+    if value == REUSE_LAST and result.returncode >= 0:
+        selected = Preferences(saved.mode, True)
+    elif result.returncode == 1:  # Cancel/window close: no ADB or preference change.
+        return None
+    elif result.returncode != 0:
+        raise RuntimeError("Não foi possível escolher a resolução no Zenity.")
+    else:
+        try:
+            selected = Preferences(parse_mode(value), False)
+        except (ValueError, argparse.ArgumentTypeError) as exc:
+            raise RuntimeError("Seleção de resolução USB inválida.") from exc
+    save_preferences(path, selected)
+    return selected.mode
+
+
 def error(message):
     print(message, file=sys.stderr)
     if shutil.which("zenity"):
@@ -21,12 +73,13 @@ def error(message):
 
 
 def main():
-    root = Path(__file__).resolve().parents[2]
+    root = ROOT
     if sys.argv[1:] == ["--help"]:
-        print("Segunda Tela USB: EVDI 1920×1200, video only. Run without arguments to connect.")
+        print("Segunda Tela USB: vídeo EVDI; escolha e salve a resolução ao iniciar.\n"
+              "--choose-mode: mostrar seleção mesmo com último modo automático.")
         return 0
-    if sys.argv[1:]:
-        error("Este launcher não recebe opções. Veja o README.")
+    if sys.argv[1:] not in ([], ["--choose-mode"]):
+        error("Opção desconhecida. Use --help ou --choose-mode.")
         return 1
     state = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "segunda-tela-usb"
     state.mkdir(parents=True, exist_ok=True)
@@ -60,6 +113,9 @@ def main():
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGINT, interrupted)
     try:
+        mode = choose_mode(force=sys.argv[1:] == ["--choose-mode"])
+        if mode is None:
+            return 0
         subprocess.run(adb + ["get-state"], check=True, capture_output=True, timeout=10)
         # --no-rebind protects an existing tunnel; never remove one we did not create.
         subprocess.run(adb + ["reverse", "--no-rebind", "tcp:5901", "tcp:5901"],
@@ -69,7 +125,7 @@ def main():
         # stdout contains the temporary code. Keep it in a pipe, never a log.
         with tempfile.TemporaryFile(mode="w+") as diagnostics:
             host = subprocess.Popen(["/usr/bin/python3", "-m", "segunda_tela.usb.h264",
-                                     "--source", "evdi", "--listen"],
+                                     "--source", "evdi", "--listen", "--mode", str(mode)],
                                     env=env, stdout=subprocess.PIPE, stderr=diagnostics)
             with selectors.DefaultSelector() as selector:
                 selector.register(host.stdout, selectors.EVENT_READ)
@@ -88,7 +144,7 @@ def main():
                 "--height=280", "--ok-label=Encerrar sessão", "--filename=/dev/stdin"],
                 stdin=subprocess.PIPE, text=True)
             dialog.stdin.write(
-                f"Código de pareamento: {match[1]}\n\nNo tablet: digite o código e Conectar.\n"
+                f"Modo: {mode}\nCódigo de pareamento: {match[1]}\n\nNo tablet: digite o código e Conectar.\n"
                 "Deixe áudio desmarcado.\nFeche esta janela para encerrar.\n")
             dialog.stdin.close()
             while host.poll() is None and dialog.poll() is None:
