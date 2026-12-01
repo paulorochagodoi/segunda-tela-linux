@@ -145,7 +145,7 @@ code window reads a private stdin pipe. Do not share codes or capture them in re
 |---|---|---|---|
 | 1920×1200@60 | 5.0 | 16:10 | Default; earlier daily-use path validated, new VA host real test pending |
 | 1920×1080@60 | 4.2 | 16:9 | Local tests only; device test pending |
-| 2560×1600@60 | 5.1 | 16:10 | Experimental; real-device test pending |
+| 2560×1600@60 | 5.1 | 16:10 | Experimental; lower fluidity on Tab S10 FE+ |
 | 2880×1800@60 | 5.2 | 16:10 | Tab S10 FE+ native; experimental, device test pending |
 | 1280×800@60 | 4.1 | 16:10 | Light mode; device test pending |
 | 2160×1856@60 | 5.1 | 135:116 | Fold 6 internal screen; experimental, device test pending |

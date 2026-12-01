@@ -11,7 +11,7 @@ outros HELLOs. Preferência é somente dado, nunca shell executado.
 |---|---|---|---|
 | 1920x1200@60 | 5.0 | 16:10 | Padrão; host VA novo aguarda ensaio real |
 | 1920x1080@60 | 4.2 | 16:9 | Ensaio no aparelho pendente |
-| 2560x1600@60 | 5.1 | 16:10 | Experimental; ensaio real pendente |
+| 2560x1600@60 | 5.1 | 16:10 | Experimental; fluidez inferior no Tab S10 FE+ |
 | 2880x1800@60 | 5.2 | 16:10 | Tab S10 FE+ nativo; experimental, ensaio pendente |
 | 1280x800@60 | 4.1 | 16:10 | Modo leve; ensaio pendente |
 | 2160x1856@60 | 5.1 | 135:116 | Fold 6; experimental |

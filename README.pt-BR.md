@@ -144,7 +144,7 @@ argumentos do Zenity. Não compartilhe códigos nem os inclua em relatórios.
 |---|---|---|---|
 | 1920×1200@60 | 5.0 | 16:10 | Padrão; uso anterior validado, host VA novo aguarda ensaio real |
 | 1920×1080@60 | 4.2 | 16:9 | Testes locais; ensaio no aparelho pendente |
-| 2560×1600@60 | 5.1 | 16:10 | Experimental; ensaio real pendente |
+| 2560×1600@60 | 5.1 | 16:10 | Experimental; fluidez inferior no Tab S10 FE+ |
 | 2880×1800@60 | 5.2 | 16:10 | Tab S10 FE+ nativo; experimental, ensaio pendente |
 | 1280×800@60 | 4.1 | 16:10 | Modo leve; ensaio no aparelho pendente |
 | 2160×1856@60 | 5.1 | 135:116 | Tela interna Fold 6; experimental, ensaio pendente |

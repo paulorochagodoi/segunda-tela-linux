@@ -38,7 +38,7 @@ def choose_mode(force=False):
     notes = {
         "1920x1200@60": "Padrão; nova versão aguarda ensaio real",
         "1920x1080@60": "16:9; não ensaiado no aparelho",
-        "2560x1600@60": "Experimental; ensaio real pendente",
+        "2560x1600@60": "Experimental; fluidez inferior no Tab S10 FE+",
         "1280x800@60": "Modo leve; não ensaiado no aparelho",
         "2160x1856@60": "Fold 6 — experimental; ensaio real pendente",
         "1080x928@60": "Fold 6 leve — experimental; ensaio real pendente",
