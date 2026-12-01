@@ -57,7 +57,8 @@ pendentes. Não trocar host/atalho/symlink/APK em uso para preparar o release.
 ## Artefatos e origem
 
 - Linux: `segunda-tela-usb-linux-<12 dígitos SHA>.tar.gz`, contém SOURCE_COMMIT.
-- APK canônico registrado da etapa A: `segunda-tela-usb-modes-A-debug.apk`,
+- APK distribuído como `segunda-tela-usb-android-debug.apk`: mesmo arquivo
+  canônico registrado da etapa A (`segunda-tela-usb-modes-A-debug.apk`),
   SHA256 `aeb6a4e19991625cd97679f200ae2266ceffbb592dfa4d494b86286f062a5bc9`,
   build fonte `7be70b464b8ad4c4c008a9ffa0d854843191d41d`.
 - `SHA256SUMS` e `BUILD-INFO.txt` registram separadamente commit Linux e origem
