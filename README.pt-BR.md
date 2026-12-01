@@ -8,7 +8,7 @@ GStreamer VA e mostra a imagem no app Android deste projeto. Escolha a resoluç�
 **1920×1200 a 60 Hz configurados**, horizontal 16:10, **só imagem**. Mouse e
 teclado continuam no Linux.
 
-Paulo relatou uso prolongado bem-sucedido no **Galaxy Tab S10 FE**, preenchendo
+Paulo relatou uso prolongado bem-sucedido no **Galaxy Tab S10 FE+**, preenchendo
 a tela sem barras. Essa validação de uso **não mede nem garante 60 quadros
 distintos apresentados por segundo**. O projeto ainda depende de hardware e
 integrações específicas.
@@ -145,6 +145,7 @@ argumentos do Zenity. Não compartilhe códigos nem os inclua em relatórios.
 | 1920×1200@60 | 5.0 | 16:10 | Padrão; uso anterior validado, host VA novo aguarda ensaio real |
 | 1920×1080@60 | 4.2 | 16:9 | Testes locais; ensaio no aparelho pendente |
 | 2560×1600@60 | 5.1 | 16:10 | Experimental; ensaio real pendente |
+| 2880×1800@60 | 5.2 | 16:10 | Tab S10 FE+ nativo; experimental, ensaio pendente |
 | 1280×800@60 | 4.1 | 16:10 | Modo leve; ensaio no aparelho pendente |
 | 2160×1856@60 | 5.1 | 135:116 | Tela interna Fold 6; experimental, ensaio pendente |
 | 1080×928@60 | 4.1 | 135:116 | Fold 6 leve; experimental, ensaio pendente |
@@ -165,7 +166,7 @@ mode=1920x1200@60
 skip_prompt=false
 ```
 
-Só aceita os seis modos e `true`/`false`; o arquivo nunca é executado. Uma
+Só aceita os sete modos e `true`/`false`; o arquivo nunca é executado. Uma
 preferência inválida/antiga volta ao padrão e mostra a lista. Escolhas
 confirmadas são gravadas atomicamente, com permissão 0600, antes de conectar,
 e persistem mesmo se o tablet estiver indisponível. Reutilização automática

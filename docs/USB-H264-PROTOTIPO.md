@@ -12,11 +12,12 @@ outros HELLOs. Preferência é somente dado, nunca shell executado.
 | 1920x1200@60 | 5.0 | 16:10 | Padrão; host VA novo aguarda ensaio real |
 | 1920x1080@60 | 4.2 | 16:9 | Ensaio no aparelho pendente |
 | 2560x1600@60 | 5.1 | 16:10 | Experimental; ensaio real pendente |
+| 2880x1800@60 | 5.2 | 16:10 | Tab S10 FE+ nativo; experimental, ensaio pendente |
 | 1280x800@60 | 4.1 | 16:10 | Modo leve; ensaio pendente |
 | 2160x1856@60 | 5.1 | 135:116 | Fold 6; experimental |
 | 1080x928@60 | 4.1 | 135:116 | Fold 6 leve; experimental |
 
-Os seis EDIDs CVT-RB anunciam apenas o modo escolhido. Checksum/DTD foram
+Os sete EDIDs CVT-RB anunciam apenas o modo escolhido. Checksum/DTD foram
 validados em memória, inclusive 135:116; aplicar esses modos e escala HiDPI no
 COSMIC/EVDI real ainda requer ensaio autorizado. A escala fica com o usuário.
 O host otimizado mantém NV12 em superfícies VAMemory entre VPP/encoder.
@@ -79,7 +80,7 @@ mostrar os controles. O botão **Tela cheia** permite retornar à visualização
 Um gesto na borda revela temporariamente as barras do Android.
 
 O encaixe usa W/H do HELLO: preenche quando a proporção bate e usa barras,
-sem crop, quando difere. No padrão 1920×1200, o Tab S10 FE landscape mantém
+sem crop, quando difere. No padrão 1920×1200, o Tab S10 FE+ landscape mantém
 16:10. Nos modos Fold a proporção é 135:116. Rotação/mudanças de tamanho
 remeasurem o vídeo; se Android destruir a superfície, encerra de forma
 controlada e pede reconexão. Dobra/decoder do Fold ainda não foram ensaiados.
@@ -99,7 +100,7 @@ CPU pertence ao processo; GPU amostrada é global/compartilhada. Bitrate alvo
 permanece 14Mbit/s em todos os modos. Outros drivers, captura real, guard de
 layout, cabo e apresentação Android continuam sem validação nesta mudança.
 
-## Validação no Galaxy Tab S10 FE (somente com autorização)
+## Validação no Galaxy Tab S10 FE+ (somente com autorização)
 
 1. Com autorização para instalar e testar, desbloqueie o tablet, coloque-o
    na horizontal, instale o APK e confirme a conexão USB. Configure o túnel temporário com
@@ -152,3 +153,29 @@ O COSMIC agenda a notificação de layout no ciclo do compositor e publica
 um novo serial a todos os clientes do gerenciador de saídas.
 [Aplicação do layout](https://github.com/pop-os/cosmic-comp/blob/0681eaf/src/wayland/handlers/output_configuration.rs#L227-L231) ·
 [Notificação do serial](https://github.com/pop-os/cosmic-comp/blob/0681eaf/src/wayland/protocols/output_configuration/mod.rs#L276-L320)
+
+## Modo nativo do Galaxy Tab S10 FE+ (SM-X626B)
+
+O painel é 2880×1800 (Android `wm size` em orientação natural: 1800×2880,
+320 dpi). O modo 2880×1800@60 continua experimental e não é instalado
+automaticamente; requer APK e host que conheçam esse HELLO.
+
+H.264 usa macroblocos com arredondamento para cima: 180×113 = 20.340 por
+quadro, 1.220.400 por segundo a 60 Hz. O limite MaxMBPS do nível 5.1 é
+983.040; o nível 5.2 permite 2.073.600 e MaxFS 36.864. Portanto o modo
+exige High 5.2, não 5.1. Referências: [ITU-T H.264, tabela A-1](https://www.itu.int/rec/T-REC-H.264-202606-I/en),
+[tabela publicada pelo FFmpeg](https://www.ffmpeg.org/doxygen/4.1/h264__levels_8c_source.html).
+
+O `vah264enc` AMD local negociou High 5.2 e entregou 30 AUs com SPS
+validado ao receptor por socket local. Isso confirma negociação, sem medir
+fps sustentado. O XML do decoder `c2.exynos.h264.decoder` do SM-X626B
+anuncia até 4096×2176, 34.816 blocos e 1.944.000 blocos/s, suficientes
+para esse tamanho/taxa. A confirmação pela API MediaCodec e a reprodução
+real deste modo ainda dependem de autorização para instalar e ensaiar o
+novo APK; o app mantém `isFormatSupported` e `areSizeAndRateSupported`.
+
+No ensaio 2560×1600, o COSMIC reaplicou escala 150% à saída EVDI,
+reduzindo a área lógica para aproximadamente 1707×1067. O Surface Android
+media 2880×1800 e preservava 16:10; ampliação do conteúdo deve ser
+investigada primeiro na escala do compositor. Esta mudança não ajusta
+escala automaticamente e não altera a saída eDP.

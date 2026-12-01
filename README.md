@@ -8,7 +8,7 @@ with GStreamer VA, and displays it in the project's Android app.
 Choose a resolution before connecting; the default is **1920×1200 at a
 configured 60 Hz**, landscape 16:10, video only. Input stays on the Linux computer.
 
-Paulo reported prolonged, successful use on a **Galaxy Tab S10 FE**, including
+Paulo reported prolonged, successful use on a **Galaxy Tab S10 FE+**, including
 an image filling the tablet without black bars. This is user validation of
 that setup, **not a measurement or guarantee of sustained 60 presented fps**.
 The project remains an early, hardware-dependent implementation.
@@ -146,6 +146,7 @@ code window reads a private stdin pipe. Do not share codes or capture them in re
 | 1920×1200@60 | 5.0 | 16:10 | Default; earlier daily-use path validated, new VA host real test pending |
 | 1920×1080@60 | 4.2 | 16:9 | Local tests only; device test pending |
 | 2560×1600@60 | 5.1 | 16:10 | Experimental; real-device test pending |
+| 2880×1800@60 | 5.2 | 16:10 | Tab S10 FE+ native; experimental, device test pending |
 | 1280×800@60 | 4.1 | 16:10 | Light mode; device test pending |
 | 2160×1856@60 | 5.1 | 135:116 | Fold 6 internal screen; experimental, device test pending |
 | 1080×928@60 | 4.1 | 135:116 | Fold 6 light mode; experimental, device test pending |
@@ -166,7 +167,7 @@ mode=1920x1200@60
 skip_prompt=false
 ```
 
-Only the six modes and `true`/`false` are accepted; the file is never executed.
+Only the seven modes and `true`/`false` are accepted; the file is never executed.
 An invalid/old preference falls back to the default and shows the list.
 Confirmed choices are saved atomically, with file permissions 0600, before
 connecting; they persist even if the tablet is unavailable. Automatic reuse

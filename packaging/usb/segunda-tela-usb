@@ -42,6 +42,7 @@ def choose_mode(force=False):
         "1280x800@60": "Modo leve; não ensaiado no aparelho",
         "2160x1856@60": "Fold 6 — experimental; ensaio real pendente",
         "1080x928@60": "Fold 6 leve — experimental; ensaio real pendente",
+        "2880x1800@60": "Tab S10 FE+ nativo — experimental; ensaio real pendente",
     }
     reuse_label = reuse_last_label(saved.mode)
     command = ["zenity", "--list", "--radiolist", "--title=Segunda Tela USB — Resolução",

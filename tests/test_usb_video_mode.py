@@ -38,7 +38,7 @@ def test_parse_rejects_unknown_or_malformed_modes(text):
 def test_level_table_and_constructor_validation():
     assert [(str(m), m.level_idc) for m in MODES] == [
         ('1920x1200@60', 50), ('1920x1080@60', 42), ('2560x1600@60', 51),
-        ('1280x800@60', 41), ('2160x1856@60', 51), ('1080x928@60', 41)]
+        ('1280x800@60', 41), ('2160x1856@60', 51), ('1080x928@60', 41), ('2880x1800@60', 52)]
     with pytest.raises(ValueError, match='não suportado'):
         VideoMode(3840, 2160)
     with pytest.raises(ValueError, match='não suportado'):
@@ -53,7 +53,7 @@ def au(level, profile=100):
 @pytest.mark.parametrize('mode', MODES)
 def test_sps_and_local_reader_require_exact_mode_level(mode):
     h264.validate_parameter_sets(au(mode.level_idc), mode)
-    for wrong in (41, 42, 50, 51):
+    for wrong in (41, 42, 50, 51, 52):
         if wrong == mode.level_idc:
             continue
         with pytest.raises(ValueError, match='SPS precisa'):
@@ -160,8 +160,11 @@ def test_only_high_40_to_41_can_be_promoted_before_wire(mode):
     else:
         with pytest.raises(ValueError, match='SPS precisa'):
             h264.wire_parameter_sets(au(40), mode, required=True)
-    with pytest.raises(ValueError, match='SPS precisa'):
-        h264.wire_parameter_sets(au(52), mode, required=True)
+    if mode.level_idc == 52:
+        assert h264.wire_parameter_sets(au(52), mode, required=True) == au(52)
+    else:
+        with pytest.raises(ValueError, match='SPS precisa'):
+            h264.wire_parameter_sets(au(52), mode, required=True)
     with pytest.raises(ValueError, match='SPS precisa'):
         h264.wire_parameter_sets(au(40, profile=66), mode, required=True)
 
@@ -175,3 +178,15 @@ def test_va_memory_and_only_synthetic_source_needs_extra_queue(mode):
     assert synthetic.count('queue max-size-buffers=2 max-size-bytes=0 max-size-time=0') == 1
     assert 'queue max-size-buffers' not in evdi
     assert 'appsrc name=capture' in evdi and 'max-buffers=2 max-bytes=0' in evdi
+
+
+def test_native_tab_s10_fe_plus_requires_level_52_macroblock_budget():
+    mode = parse_mode('2880x1800@60')
+    blocks = ((mode.width + 15) // 16) * ((mode.height + 15) // 16)
+    assert blocks == 20340
+    assert blocks * mode.fps == 1220400
+    assert blocks <= 36864  # Both 5.1 and 5.2 MaxFS (ITU-T H.264 Table A-1).
+    assert 983040 < blocks * mode.fps <= 2073600  # 5.1 < demand <= 5.2 MaxMBPS.
+    assert mode.level_idc == 52
+    with pytest.raises(ValueError, match='SPS precisa'):
+        h264.wire_parameter_sets(au(51), mode, required=True)

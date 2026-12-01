@@ -54,7 +54,7 @@ def test_failed_reverse_never_removes_foreign_tunnel(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize('host_failure', [False, True])
-@pytest.mark.parametrize('selected', ['1920x1200@60', '2160x1856@60'])
+@pytest.mark.parametrize('selected', ['1920x1200@60', '2160x1856@60', '2880x1800@60'])
 def test_cleanup_only_own_processes_and_tunnel(monkeypatch, tmp_path, host_failure, capsys, selected):
     main, g, calls, _ = launcher(monkeypatch, tmp_path)
     monkeypatch.setitem(g, 'choose_mode', lambda force=False: g['parse_mode'](selected))

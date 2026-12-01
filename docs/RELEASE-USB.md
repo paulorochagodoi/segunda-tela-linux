@@ -29,6 +29,7 @@ instalação viva automaticamente.
 | 1920×1200@60 | 5.0 | 16:10 | Padrão; novo host ainda exige ensaio real |
 | 1920×1080@60 | 4.2 | 16:9 | Aparelho não ensaiado; ensaio real pendente |
 | 2560×1600@60 | 5.1 | 16:10 | Experimental; ensaio real pendente |
+| 2880×1800@60 | 5.2 | 16:10 | Tab S10 FE+ nativo; experimental, ensaio pendente |
 | 1280×800@60 | 4.1 | 16:10 | Leve; ensaio real pendente |
 | 2160×1856@60 | 5.1 | 135:116 | Fold 6; experimental, ensaio real pendente |
 | 1080×928@60 | 4.1 | 135:116 | Fold 6 leve; experimental, ensaio real pendente |
